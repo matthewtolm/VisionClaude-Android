@@ -1,0 +1,43 @@
+package com.meta.wearable.dat.externalsampleapps.cameraaccess.network
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+data class GallerySegment(val id: UUID, val bytes: Long)
+data class GalleryRecording(val id: UUID, val status: String, val updatedMs: Long, val segments: List<GallerySegment>)
+data class GalleryPage(val recordings: List<GalleryRecording>, val nextOffset: Int?)
+
+class RecordingGalleryClient(profile: ServerProfile, private val token: String) {
+    private val origin = profile.baseUrl.toHttpUrl().also { require(it.isHttps) }
+    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .callTimeout(20, TimeUnit.SECONDS).build()
+
+    suspend fun list(offset: Int = 0): GalleryPage = withContext(Dispatchers.IO) {
+        val url = origin.newBuilder().addPathSegment("recordings")
+            .addQueryParameter("limit", "20").addQueryParameter("offset", offset.toString()).build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer " + token).build()
+        client.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "Recording list unavailable" }
+            val bytes = response.peekBody(4194305).bytes()
+            check(bytes.size <= 4194304)
+            val json = JSONObject(bytes.toString(Charsets.UTF_8))
+            val rows = json.getJSONArray("recordings")
+            val recordings = (0 until rows.length()).map { i ->
+                val row = rows.getJSONObject(i)
+                val segments = row.getJSONArray("segments")
+                GalleryRecording(UUID.fromString(row.getString("id")), row.getString("status"),
+                    row.getLong("updated_ms"), (0 until segments.length()).map { j ->
+                        val segment = segments.getJSONObject(j)
+                        GallerySegment(UUID.fromString(segment.getString("id")), segment.getLong("bytes"))
+                    })
+            }
+            GalleryPage(recordings, if (json.isNull("next_offset")) null else json.getInt("next_offset"))
+        }
+    }
+}
