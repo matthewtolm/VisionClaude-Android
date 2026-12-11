@@ -19,8 +19,8 @@ class VideoDownloader(baseUrl: String, private val token: String) {
         require(token.length >= 32)
     }
     private val client = OkHttpClient.Builder().followRedirects(false)
-        .followSslRedirects(false).callTimeout(10, TimeUnit.MINUTES).build()
-    private val maxBytes = 536870912L
+        .followSslRedirects(false).callTimeout(2, TimeUnit.HOURS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val maxBytes = 16L * 1024 * 1024 * 1024
 
     suspend fun downloadToGallery(context: Context, id: UUID): Uri = withContext(Dispatchers.IO) {
         val temp = File.createTempFile("visionclaude-", ".mp4", context.cacheDir)
@@ -33,6 +33,8 @@ class VideoDownloader(baseUrl: String, private val token: String) {
                 check(body.contentType()?.toString()?.substringBefore(";") == "video/mp4")
                 val expected = body.contentLength()
                 check(expected == -1L || expected in 1..maxBytes)
+                val reserve = 256L * 1024 * 1024
+                if (expected > 0) check(context.cacheDir.usableSpace >= expected * 2 + reserve)
                 var total = 0L
                 body.byteStream().use { input ->
                     temp.outputStream().use { output ->
@@ -43,6 +45,7 @@ class VideoDownloader(baseUrl: String, private val token: String) {
                             if (count < 0) break
                             total += count
                             check(total <= maxBytes)
+                            check(context.cacheDir.usableSpace >= total + reserve + count)
                             output.write(buffer, 0, count)
                         }
                     }
