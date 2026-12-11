@@ -72,4 +72,19 @@ class RecordingGalleryClient(profile: ServerProfile, private val token: String) 
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         }
     }
+
+    suspend fun storage(): String = withContext(Dispatchers.IO) {
+        val url = origin.newBuilder().addPathSegment("storage").build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer " + token).build()
+        client.newCall(request).execute().use { response ->
+            check(response.isSuccessful)
+            val bytes = response.peekBody(8193).bytes()
+            check(bytes.size <= 8192)
+            val data = JSONObject(bytes.toString(Charsets.UTF_8))
+            fun gib(key: String) = String.format(java.util.Locale.US, "%.2f", data.getLong(key) / 1073741824.0)
+            "Server disk: " + gib("free_bytes") + " / " + gib("capacity_bytes") +
+                " GiB free\nTracked merged copies: " + data.getInt("merged_count") +
+                " (" + gib("merged_bytes") + " GiB)"
+        }
+    }
 }
