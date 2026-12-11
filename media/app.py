@@ -409,3 +409,41 @@ def claude_reply(identifier: uuid.UUID):
     else:
         raise HTTPException(502, "Invalid channel reply")
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/claude/vision", status_code=202, dependencies=[Depends(auth)])
+async def claude_vision(request: Request):
+    import base64
+    if request.headers.get("content-type", "").split(";")[0] != "image/jpeg":
+        raise HTTPException(415, "JPEG required")
+    prompt = request.query_params.get("text", "Describe what I am looking at.")
+    if not prompt.strip() or len(prompt) > 1000:
+        raise HTTPException(422, "Invalid visual question")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 1048576:
+            raise HTTPException(413, "Image too large")
+        body.extend(chunk)
+    def submit():
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                with Image.open(io.BytesIO(body), formats=["JPEG"]) as original:
+                    if original.width * original.height > 2100000:
+                        raise ValueError("Image too large")
+                    image = ImageOps.exif_transpose(original).convert("RGB")
+                    image.thumbnail((1280, 1280))
+                    output = io.BytesIO()
+                    image.save(output, format="JPEG", quality=80)
+            if output.tell() > 1048576:
+                raise ValueError("Encoded image too large")
+        except (ValueError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+            raise HTTPException(422, "Invalid JPEG")
+        result = channel_request("/message", "POST", json.dumps({
+            "text": prompt, "image": base64.b64encode(output.getvalue()).decode("ascii")
+        }).encode("utf-8"))
+        try:
+            return {"id": str(uuid.UUID(result["id"]))}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise HTTPException(502, "Invalid channel identifier")
+    return await run_in_threadpool(submit)
