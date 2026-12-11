@@ -34,6 +34,7 @@ Bun.serve({
       return new Response(null, { status: 401 })
     for (const [id, item] of pending) if (item.expires <= Date.now()) pending.delete(id)
     const path = new URL(req.url).pathname
+    if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1 }, { headers: { 'Cache-Control': 'no-store' } })
     if (path === '/message' && req.method === 'POST') {
       if (pending.size >= 8) return new Response(null, { status: 429 })
       let body: any
