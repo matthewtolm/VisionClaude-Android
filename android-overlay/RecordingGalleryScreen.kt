@@ -32,6 +32,7 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var storage by remember { mutableStateOf("") }
     var confirmCleanup by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<GalleryRecording?>(null) }
     var playing by remember { mutableStateOf<java.util.UUID?>(null) }
     fun load(offset: Int) {
         if (busy || client == null) return
@@ -70,6 +71,28 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
                     finally { busy = false }
                 }
             }) { Text("Delete merged copies") } })
+        return
+    }
+    val deleting = pendingDelete
+    if (deleting != null && client != null) {
+        AlertDialog(onDismissRequest = { pendingDelete = null }, title = { Text("Permanently delete recording?") },
+            text = { Text("Delete the original " + deleting.segments.size + " segments from " + profile?.name + "? This cannot be undone. Phone Gallery files and separately merged copies remain.") },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = {
+                pendingDelete = null
+                busy = true
+                scope.launch {
+                    try {
+                        client.deleteRecording(deleting.id)
+                        rows = rows.filterNot { it.id == deleting.id }
+                        next = null
+                        message = "Recording deleted. Refresh to load remaining recordings."
+                        storage = client.storage()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { message = "Deletion or refresh failed; refresh to verify" }
+                    finally { busy = false }
+                }
+            }) { Text("Permanently delete", color = MaterialTheme.colorScheme.error) } })
         return
     }
     val playingId = playing
@@ -139,6 +162,9 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
                                     }
                                 }
                             }) { Text("Save segment to Gallery") }
+                        }
+                        if (row.status in listOf("completed", "interrupted", "partial")) {
+                            TextButton(enabled = !busy && client != null, onClick = { pendingDelete = row }) { Text("Delete recording", color = MaterialTheme.colorScheme.error) }
                         }
                         HorizontalDivider()
                     }
