@@ -104,7 +104,7 @@ async def media_socket(ws: WebSocket):
                         if version == 2 and audio:
                             raise ValueError("Timestamped audio not enabled yet")
                         pacer = VideoPacer(fps) if version == 2 else None
-                        recorder = ContinuousRecorder(directory, segment_seconds=segment, duration_seconds=duration, audio=audio)
+                        recorder = ContinuousRecorder(directory, segment_seconds=segment, duration_seconds=duration, audio=audio, capture_timed=version == 2)
                         identifier = await asyncio.to_thread(recorder.start, fps)
                         await ws.send_json({"type": "record.started", "id": identifier})
                     elif kind == "record.stop":
