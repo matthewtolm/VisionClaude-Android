@@ -31,6 +31,12 @@ class RecordingWorkflow(unittest.TestCase):
                         self.assertEqual(result["id"], started["id"])
                         self.assertFalse(result["partial"])
                         self.assertGreaterEqual(len(result["segments"]),2)
+                    manifest_url = "/recordings/" + started["id"]
+                    self.assertEqual(client.get(manifest_url).status_code, 401)
+                    manifest = client.get(manifest_url, headers=headers)
+                    self.assertEqual(manifest.status_code, 200)
+                    self.assertEqual(manifest.json()["status"], "completed")
+                    self.assertEqual(manifest.json()["segments"], result["segments"])
                     for segment in result["segments"]:
                         url = "/videos/" + segment["id"]
                         self.assertEqual(client.get(url).status_code,401)
