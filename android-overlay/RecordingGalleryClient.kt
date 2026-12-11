@@ -56,4 +56,20 @@ class RecordingGalleryClient(profile: ServerProfile, private val token: String) 
             UUID.fromString(JSONObject(bytes.toString(Charsets.UTF_8)).getString("id"))
         }
     }
+
+    suspend fun thumbnail(id: UUID): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        val url = origin.newBuilder().addPathSegment("videos").addPathSegment(id.toString())
+            .addPathSegment("thumbnail").build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer " + token).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful || response.body?.contentType()?.toString()?.substringBefore(";") != "image/jpeg")
+                return@withContext null
+            val bytes = response.peekBody(262145).bytes()
+            if (bytes.size > 262144) return@withContext null
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth !in 1..320 || bounds.outHeight !in 1..180) return@withContext null
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+    }
 }
