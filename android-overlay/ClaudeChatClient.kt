@@ -13,6 +13,8 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+data class ClaudeActiveSession(val ready: Boolean, val name: String?)
+
 class ClaudeChatClient(private val profile: ServerProfile, private val token: String) {
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(10, TimeUnit.SECONDS).build()
@@ -28,6 +30,15 @@ class ClaudeChatClient(private val profile: ServerProfile, private val token: St
             check(bytes.size <= 131072)
             JSONObject(bytes.toString(Charsets.UTF_8))
         }
+    }
+
+    suspend fun activeSession(): ClaudeActiveSession {
+        val result = request("claude/active-session")
+        val ready = result.get("ready")
+        check(ready is Boolean && result.has("active_session"))
+        val name = if (result.isNull("active_session")) null else result.get("active_session")
+        check(name == null || (ready && name is String && name.matches(Regex("[A-Za-z0-9_-]{1,64}"))))
+        return ClaudeActiveSession(ready, name as String?)
     }
 
     suspend fun sessions(): List<String> {
