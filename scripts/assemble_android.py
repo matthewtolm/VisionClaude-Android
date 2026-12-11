@@ -19,3 +19,17 @@ for source in sorted((root / "android-overlay").glob("*.kt")):
         raise SystemExit(f"Refusing to overwrite upstream source: {target}")
     shutil.copyfile(source, target)
     print(target)
+
+# Migrate the pinned upstream dependency configuration to public Maven Central.
+catalog = app.parent / "gradle/libs.versions.toml"
+original = catalog.read_text()
+updated, count = re.subn(r'^mwdat = "(?:0\.5\.0|1\.1\.1)"$', 'mwdat = "1.1.1"', original, flags=re.M)
+if count != 1:
+    raise SystemExit("Unexpected Meta SDK version catalog")
+catalog.write_text(updated)
+settings = app.parent / "settings.gradle.kts"
+original = settings.read_text()
+updated, count = re.subn(r'    maven \{\n      url = uri\("https://maven.pkg.github.com/facebook/meta-wearables-dat-android"\)\n      credentials \{\n[^}]*\}\n    \}\n', '', original)
+if count != 1 and "maven.pkg.github.com" in original:
+    raise SystemExit("Unexpected legacy Maven repository configuration")
+settings.write_text(updated)
