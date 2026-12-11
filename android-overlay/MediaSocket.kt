@@ -15,7 +15,7 @@ class MediaSocket(
     baseUrl: String,
     token: String,
     private val onEvent: (JSONObject) -> Unit,
-    private val onDisconnected: () -> Unit
+    private val onDisconnected: (Int?) -> Unit
 ) {
     private val url = baseUrl.toHttpUrl().also {
         require(it.isHttps && it.username.isEmpty() && it.password.isEmpty())
@@ -42,18 +42,18 @@ class MediaSocket(
             override fun onClosing(ws: WebSocket, code: Int, reason: String) {
                 ws.close(code, null)
             }
-            override fun onClosed(ws: WebSocket, code: Int, reason: String) = disconnected(ws)
-            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) = disconnected(ws)
+            override fun onClosed(ws: WebSocket, code: Int, reason: String) = disconnected(ws, code)
+            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) = disconnected(ws, response?.code)
         })
     }
 
-    private fun disconnected(ws: WebSocket) {
+    private fun disconnected(ws: WebSocket, code: Int?) {
         synchronized(this) {
             if (socket !== ws) return
             socket = null
             ready = false
         }
-        onDisconnected()
+        onDisconnected(code)
     }
 
     @Synchronized private fun command(json: JSONObject): Boolean =
@@ -74,6 +74,7 @@ class MediaSocket(
 
     @Synchronized fun close() {
         ready = false
-        socket?.close(1000, "Session ended")
+        socket?.cancel()
+        socket = null
     }
 }
