@@ -9,6 +9,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.nio.ByteBuffer
 
 /** Single connection transport. Callbacks run on OkHttp threads. */
 class MediaSocket(
@@ -64,6 +65,29 @@ class MediaSocket(
         require(fps in 1..30)
         return command(JSONObject().put("type", "record.start").put("fps", fps))
     }
+    fun startTimestampedRecording(fps: Int = 10, audio: Boolean = false,
+        segmentSeconds: Int = 600, durationSeconds: Int? = null): Boolean {
+        require(fps in 1..30 && segmentSeconds in 1..600)
+        require(durationSeconds == null || durationSeconds in 1..86400)
+        return command(JSONObject().put("type", "record.start").put("version", 2)
+            .put("fps", fps).put("audio", audio).put("segment_seconds", segmentSeconds)
+            .put("duration_seconds", durationSeconds ?: JSONObject.NULL))
+    }
+
+    fun sendTimestampedFrame(timestampUs: Long, jpeg: ByteArray): Boolean {
+        require(timestampUs >= 0 && jpeg.size in 4..2097140)
+        return sendFrame(packet("VID2", timestampUs, jpeg))
+    }
+
+    fun sendTimestampedAudio(timestampUs: Long, pcm: ByteArray): Boolean {
+        require(timestampUs >= 0 && pcm.size in 2..48000 && pcm.size % 2 == 0)
+        return sendFrame(packet("PCM2", timestampUs, pcm))
+    }
+
+    private fun packet(tag: String, timestampUs: Long, payload: ByteArray): ByteArray =
+        ByteBuffer.allocate(12 + payload.size).put(tag.toByteArray(Charsets.US_ASCII))
+            .putLong(timestampUs).put(payload).array()
+
     fun stopRecording(): Boolean = command(JSONObject().put("type", "record.stop"))
 
     @Synchronized fun sendFrame(jpeg: ByteArray): Boolean {
