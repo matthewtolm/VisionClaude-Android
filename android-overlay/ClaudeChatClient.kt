@@ -30,6 +30,18 @@ class ClaudeChatClient(private val profile: ServerProfile, private val token: St
         }
     }
 
+    suspend fun sessions(): List<String> {
+        val array = request("claude/sessions").getJSONArray("sessions")
+        check(array.length() <= 1000)
+        val names = (0 until array.length()).map { index ->
+            val name = array.get(index)
+            check(name is String && name.matches(Regex("[A-Za-z0-9_-]{1,64}")))
+            name
+        }
+        check(names.distinct().size == names.size)
+        return names.sorted()
+    }
+
     suspend fun askImage(text: String, jpeg: ByteArray): String {
         require(text.isNotBlank() && text.length <= 1000 && jpeg.size in 1..1048576)
         val id = withContext(Dispatchers.IO) {
