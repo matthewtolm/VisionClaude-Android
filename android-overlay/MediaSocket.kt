@@ -1,0 +1,79 @@
+package com.meta.wearable.dat.externalsampleapps.cameraaccess.network
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okio.ByteString.Companion.toByteString
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/** Single connection transport. Callbacks run on OkHttp threads. */
+class MediaSocket(
+    baseUrl: String,
+    token: String,
+    private val onEvent: (JSONObject) -> Unit,
+    private val onDisconnected: () -> Unit
+) {
+    private val url = baseUrl.toHttpUrl().also {
+        require(it.isHttps && it.username.isEmpty() && it.password.isEmpty())
+    }.newBuilder().encodedPath("/ws/media").query(null).fragment(null).build()
+    private val request = Request.Builder().url(url)
+        .header("Authorization", "Bearer " + token.also { require(it.length >= 32) }).build()
+    private val client = OkHttpClient.Builder()
+        .followRedirects(false).followSslRedirects(false)
+        .pingInterval(15, TimeUnit.SECONDS).build()
+    private var socket: WebSocket? = null
+    private var ready = false
+
+    @Synchronized fun connect() {
+        if (socket != null) return
+        socket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onMessage(ws: WebSocket, text: String) {
+                val event = runCatching { JSONObject(text) }.getOrNull() ?: return
+                synchronized(this@MediaSocket) {
+                    if (socket !== ws) return
+                    if (event.optString("type") == "ready") ready = true
+                }
+                onEvent(event)
+            }
+            override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                ws.close(code, null)
+            }
+            override fun onClosed(ws: WebSocket, code: Int, reason: String) = disconnected(ws)
+            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) = disconnected(ws)
+        })
+    }
+
+    private fun disconnected(ws: WebSocket) {
+        synchronized(this) {
+            if (socket !== ws) return
+            socket = null
+            ready = false
+        }
+        onDisconnected()
+    }
+
+    @Synchronized private fun command(json: JSONObject): Boolean =
+        ready && socket?.send(json.toString()) == true
+
+    fun heartbeat(): Boolean = command(JSONObject().put("type", "ping"))
+    fun startRecording(fps: Int = 10): Boolean {
+        require(fps in 1..30)
+        return command(JSONObject().put("type", "record.start").put("fps", fps))
+    }
+    fun stopRecording(): Boolean = command(JSONObject().put("type", "record.stop"))
+
+    @Synchronized fun sendFrame(jpeg: ByteArray): Boolean {
+        val ws = socket ?: return false
+        if (!ready || jpeg.size !in 4..2097152 || ws.queueSize() + jpeg.size > 4194304L) return false
+        return ws.send(jpeg.toByteString())
+    }
+
+    @Synchronized fun close() {
+        ready = false
+        socket?.close(1000, "Session ended")
+    }
+}
