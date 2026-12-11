@@ -8,7 +8,7 @@ root = pathlib.Path(__file__).resolve().parents[1]
 upstream = pathlib.Path(sys.argv[1]).resolve()
 app = upstream / "samples/CameraAccess/app"
 if not (app / "build.gradle.kts").is_file():
-    raise SystemExit("Expected official Meta CameraAccess checkout")
+    raise SystemExit("Expected A11yGlass checkout")
 for source in sorted((root / "android-overlay").glob("*.kt")):
     match = re.search(r"^package ([\w.]+)$", source.read_text(), re.M)
     if not match:
@@ -20,9 +20,23 @@ for source in sorted((root / "android-overlay").glob("*.kt")):
     shutil.copyfile(source, target)
     print(target)
 
-# Add dependencies required by our custom networking overlay.
+# Migrate the pinned upstream dependency configuration to public Maven Central.
+catalog = app.parent / "gradle/libs.versions.toml"
+original = catalog.read_text()
+updated, count = re.subn(r'^mwdat = "(?:0\.5\.0|1\.1\.1)"$', 'mwdat = "1.1.1"', original, flags=re.M)
+if count != 1:
+    raise SystemExit("Unexpected Meta SDK version catalog")
+catalog.write_text(updated)
+settings = app.parent / "settings.gradle.kts"
+original = settings.read_text()
+updated, count = re.subn(r'    maven \{\n      url = uri\("https://maven.pkg.github.com/facebook/meta-wearables-dat-android"\)\n      credentials \{\n[^}]*\}\n    \}\n', '', original)
+if count != 1 and "maven.pkg.github.com" in original:
+    raise SystemExit("Unexpected legacy Maven repository configuration")
+settings.write_text(updated)
+
+# SDK 1.1.1 requires at least JVM 11 for inline bytecode.
 build = app / "build.gradle.kts"
 source = build.read_text()
-if 'implementation("com.squareup.okhttp3:okhttp:4.12.0")' not in source:
-    source = source.replace("dependencies {", 'dependencies {\n  implementation("com.squareup.okhttp3:okhttp:4.12.0")\n  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")', 1)
+source = source.replace("JavaVersion.VERSION_1_8", "JavaVersion.VERSION_17")
+source = source.replace('jvmTarget = "1.8"', 'jvmTarget = "17"')
 build.write_text(source)
