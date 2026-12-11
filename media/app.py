@@ -346,3 +346,66 @@ def claude_status():
         except (OSError, ValueError, TypeError, AttributeError):
             pass
     return {"channel_available": available, "account_status": "unverified"}
+
+
+def channel_request(path, method="GET", payload=None):
+    import urllib.request
+    import urllib.error
+    token = os.environ.get("VISIONCLAUDE_CHANNEL_TOKEN", "")
+    if len(token) < 32:
+        raise HTTPException(503, "Claude channel not configured")
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    req = urllib.request.Request("http://127.0.0.1:18790" + path,
+        data=payload, method=method,
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    try:
+        with opener.open(req, timeout=5) as response:
+            raw = response.read(131073)
+            if len(raw) > 131072:
+                raise HTTPException(502, "Oversized channel response")
+            result = json.loads(raw)
+            if not isinstance(result, dict):
+                raise HTTPException(502, "Invalid channel response")
+            return result
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(exc.code if exc.code in (404, 422, 429) else 503,
+                            "Claude channel request unsuccessful")
+    except (OSError, ValueError):
+        raise HTTPException(503, "Claude channel unavailable")
+
+@app.post("/claude/messages", status_code=202, dependencies=[Depends(auth)])
+async def claude_message(request: Request):
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 32768:
+            raise HTTPException(413, "Message too large")
+        body.extend(chunk)
+    try:
+        data = json.loads(body)
+        text = data.get("text")
+        if not isinstance(text, str) or not text.strip() or len(text.encode("utf-16-le")) // 2 > 8000:
+            raise ValueError()
+    except (ValueError, AttributeError, UnicodeError):
+        raise HTTPException(422, "Invalid message")
+    result = await run_in_threadpool(channel_request, "/message", "POST",
+        json.dumps({"text": text}, ensure_ascii=False).encode("utf-8"))
+    try:
+        identifier = str(uuid.UUID(result["id"]))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise HTTPException(502, "Invalid channel identifier")
+    return {"id": identifier}
+
+@app.get("/claude/replies/{identifier}", dependencies=[Depends(auth)])
+def claude_reply(identifier: uuid.UUID):
+    from fastapi.responses import JSONResponse
+    result = channel_request("/reply/" + str(identifier))
+    if result.get("status") == "pending":
+        data = {"status": "pending"}
+    elif result.get("status") == "completed" and isinstance(result.get("text"), str) and len(result["text"]) <= 16000:
+        data = {"status": "completed", "text": result["text"]}
+    else:
+        raise HTTPException(502, "Invalid channel reply")
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
