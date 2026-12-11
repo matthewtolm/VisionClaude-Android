@@ -82,12 +82,15 @@ class RecordingController(
                 mutableState.value = State.RECORDING
                 reconcile()
             }
-            "record.stopped" -> if (mutableState.value == State.STOPPING &&
+            "record.stopped" -> if (mutableState.value in listOf(State.STOPPING, State.RECORDING) &&
                 activeId != null && event.optString("id") == activeId) {
-                val id = checkNotNull(activeId)
+                val segments = event.optJSONArray("segments")
+                val ids = if (segments == null) listOf(checkNotNull(activeId)) else
+                    (0 until segments.length()).mapNotNull { segments.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() } }
+                if (mutableState.value == State.RECORDING) { suppressed = true; manual = false }
                 activeId = null
                 mutableState.value = State.IDLE
-                onFinalized(id)
+                ids.forEach(onFinalized)
                 reconcile()
             }
         }
