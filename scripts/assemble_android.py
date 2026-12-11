@@ -40,3 +40,15 @@ source = build.read_text()
 source = source.replace("JavaVersion.VERSION_1_8", "JavaVersion.VERSION_17")
 source = source.replace('jvmTarget = "1.8"', 'jvmTarget = "17"')
 build.write_text(source)
+
+# SDK 1.1.1 registration and selector migration, preserving A11yGlass state.
+wearables = app / "src/main/java/com/meta/wearable/dat/externalsampleapps/cameraaccess/wearables"
+for name in ("WearablesUiState.kt", "WearablesViewModel.kt"):
+    path = wearables / name
+    source = path.read_text()
+    source = source.replace("RegistrationState.Unavailable()", "RegistrationState.UNAVAILABLE")
+    for old, new in (("Registered", "REGISTERED"), ("Registering", "REGISTERING"), ("Unregistering", "UNREGISTERING")):
+        source = source.replace("is RegistrationState." + old, "== RegistrationState." + new)
+    source = source.replace("deviceSelector.activeDevice(Wearables.devices)", "deviceSelector.activeDeviceFlow()")
+    source = source.replace("val deviceSelector: DeviceSelector = AutoDeviceSelector()", "val deviceSelector: DeviceSelector by lazy { AutoDeviceSelector() }")
+    path.write_text(source)
