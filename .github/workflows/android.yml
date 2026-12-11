@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -27,6 +27,4 @@ jobs:
       - run: python3 scripts/assemble_android.py upstream
       - name: Compile Android overlay
         working-directory: upstream/samples/CameraAccess
-        env:
-          GITHUB_TOKEN: ${{ secrets.META_SDK_PACKAGES_TOKEN || github.token }}
         run: bash gradlew :app:compileDebugKotlin --no-daemon
