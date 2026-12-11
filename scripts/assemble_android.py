@@ -33,3 +33,10 @@ updated, count = re.subn(r'    maven \{\n      url = uri\("https://maven.pkg.git
 if count != 1 and "maven.pkg.github.com" in original:
     raise SystemExit("Unexpected legacy Maven repository configuration")
 settings.write_text(updated)
+
+# SDK 1.1.1 requires at least JVM 11 for inline bytecode.
+build = app / "build.gradle.kts"
+source = build.read_text()
+source = source.replace("JavaVersion.VERSION_1_8", "JavaVersion.VERSION_17")
+source = source.replace('jvmTarget = "1.8"', 'jvmTarget = "17"')
+build.write_text(source)
