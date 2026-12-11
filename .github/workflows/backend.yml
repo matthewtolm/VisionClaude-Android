@@ -1,0 +1,31 @@
+name: Backend CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install -r media/requirements-dev.txt
+      - name: Run backend tests
+        working-directory: media
+        run: python -m unittest discover -v
+      - name: Build container
+        run: docker build -t visionclaude-ci media
+      - name: Smoke test container
+        run: |
+          docker run -d --name visionclaude-ci -p 127.0.0.1:8080:8080 -e MEDIA_TOKEN="$(openssl rand -hex 32)" visionclaude-ci
+          trap 'docker logs visionclaude-ci; docker rm -f visionclaude-ci' EXIT
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health
