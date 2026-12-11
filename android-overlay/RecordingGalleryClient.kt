@@ -100,4 +100,13 @@ class RecordingGalleryClient(profile: ServerProfile, private val token: String) 
             JSONObject(bytes.toString(Charsets.UTF_8)).getInt("removed")
         }
     }
+
+    suspend fun deleteRecording(id: UUID): Unit = withContext(Dispatchers.IO) {
+        val url = origin.newBuilder().addPathSegment("recordings").addPathSegment(id.toString())
+            .addQueryParameter("confirm", "true").build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer " + token).delete().build()
+        client.newBuilder().retryOnConnectionFailure(false).build().newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "Deletion failed (HTTP " + response.code + ")" }
+        }
+    }
 }
