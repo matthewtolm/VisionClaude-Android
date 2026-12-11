@@ -1,6 +1,8 @@
 package com.meta.wearable.dat.externalsampleapps.cameraaccess
 
 import androidx.compose.foundation.layout.*
+import kotlinx.coroutines.launch
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.network.ServerConnectionTest
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -23,6 +25,9 @@ fun RemoteServersDialog(onClose: () -> Unit) {
     var address by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf("") }
     fun refresh() {
         entries = profiles.list()
         selected = profiles.selected()?.id
@@ -46,6 +51,23 @@ fun RemoteServersDialog(onClose: () -> Unit) {
                     }
                     HorizontalDivider()
                 }
+                val active = entries.firstOrNull { it.id == selected }
+                Button(enabled = active != null && !testing, onClick = {
+                    val profile = active ?: return@Button
+                    testing = true
+                    testResult = ""
+                    scope.launch {
+                        try {
+                            val saved = credentials.load(profile.id)
+                            testResult = profile.name + ": " + if (saved == null) "No access token" else ServerConnectionTest.check(profile, saved)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            testResult = "Unable to read server credentials"
+                        } finally { testing = false }
+                    }
+                }) { Text(if (testing) "Testing..." else "Test selected server") }
+                if (testResult.isNotEmpty()) Text(testResult)
                 Text("Add server")
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(address, { address = it }, label = { Text("HTTPS server URL") }, singleLine = true)
@@ -60,7 +82,7 @@ fun RemoteServersDialog(onClose: () -> Unit) {
                     } catch (e: Exception) { error = "Use a valid HTTPS root URL, name and access token of at least 32 characters." }
                 }) { Text("Add server") }
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-                Text("Server selection is saved locally. Media connection is not yet enabled.", style = MaterialTheme.typography.bodySmall)
+                Text("Connection testing verifies HTTPS and authentication. Live media transport is not yet enabled.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Done") } }
