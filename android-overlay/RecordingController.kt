@@ -18,6 +18,12 @@ class RecordingController(
     private var automatic = false
     private var manual = false
     private var suppressed = false
+    private var safetyBlocked = false
+    fun safetyChanged(action: SafetyAction) {
+        safetyBlocked = action == SafetyAction.STOP
+        if (safetyBlocked) { manual = false; suppressed = true }
+        reconcile()
+    }
     private var activeId: String? = null
 
     fun cameraChanged(active: Boolean) {
@@ -49,7 +55,7 @@ class RecordingController(
     }
 
     fun manualStart() {
-        if (!camera || !connected) return
+        if (!camera || !connected || safetyBlocked) return
         manual = true
         suppressed = false
         if (mutableState.value == State.ERROR) mutableState.value = State.IDLE
@@ -64,7 +70,7 @@ class RecordingController(
 
     private fun reconcile() {
         if (!connected) return
-        val wanted = camera && !suppressed && (automatic || manual)
+        val wanted = camera && !safetyBlocked && !suppressed && (automatic || manual)
         when (mutableState.value) {
             State.IDLE -> if (wanted) mutableState.value = if (start()) State.STARTING else State.ERROR
             State.RECORDING -> if (!wanted) mutableState.value = if (stop()) State.STOPPING else State.ERROR
