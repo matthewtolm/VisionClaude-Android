@@ -6,7 +6,7 @@ import secrets
 from pathlib import Path
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from PIL import Image
-from recorder import Recorder
+from continuous_recorder import ContinuousRecorder
 
 router = APIRouter()
 session_lock = asyncio.Lock()
@@ -34,7 +34,8 @@ async def media_socket(ws: WebSocket):
         return
     async with session_lock:
         await ws.accept()
-        recorder = Recorder(Path(os.environ.get("MEDIA_DIRECTORY", "media-data")) / "videos")
+        directory = (Path(os.environ.get("MEDIA_DIRECTORY", "media-data")) / "videos")
+        recorder = ContinuousRecorder(directory)
         try:
             await ws.send_json({"type": "ready", "version": 1})
             while True:
@@ -42,10 +43,12 @@ async def media_socket(ws: WebSocket):
                 if message["type"] == "websocket.disconnect":
                     break
                 if message.get("bytes") is not None:
-                    if recorder.process is None:
+                    if recorder.session_id is None:
                         continue
                     frame = await asyncio.to_thread(validated_frame, message["bytes"])
-                    await asyncio.to_thread(recorder.append, frame)
+                    result = await asyncio.to_thread(recorder.append, frame)
+                    if result is not None:
+                        await ws.send_json({"type": "record.stopped", **result})
                 elif message.get("text") is not None:
                     raw = message["text"]
                     if len(raw) > 1024:
@@ -60,6 +63,15 @@ async def media_socket(ws: WebSocket):
                         fps = command.get("fps", 10)
                         if type(fps) is not int or not 1 <= fps <= 30:
                             raise ValueError("Invalid fps")
+                        duration = command.get("duration_seconds")
+                        segment = command.get("segment_seconds", 600)
+                        if duration is not None and (type(duration) is not int or not 1 <= duration <= 86400):
+                            raise ValueError("Invalid duration")
+                        if type(segment) is not int or not 1 <= segment <= 600:
+                            raise ValueError("Invalid segment")
+                        if recorder.session_id is not None:
+                            raise RuntimeError("Recording already active")
+                        recorder = ContinuousRecorder(directory, segment_seconds=segment, duration_seconds=duration)
                         identifier = await asyncio.to_thread(recorder.start, fps)
                         await ws.send_json({"type": "record.started", "id": identifier})
                     elif kind == "record.stop":
@@ -75,7 +87,7 @@ async def media_socket(ws: WebSocket):
             except (RuntimeError, WebSocketDisconnect):
                 pass
         finally:
-            if recorder.process is not None:
+            if recorder.session_id is not None:
                 try:
                     await asyncio.to_thread(recorder.stop)
                 except (RuntimeError, OSError):
