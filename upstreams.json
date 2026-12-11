@@ -1,0 +1,8 @@
+{
+  "android": "https://github.com/Znasif/a11yglass",
+  "sdk": "https://github.com/meta/meta-wearables-dat-android",
+  "assistant": "https://github.com/mrdulasolutions/visionclaude",
+  "mediaReference": "https://github.com/Znasif/HackTemplate",
+  "streaming": "https://github.com/bluenviron/mediamtx",
+  "reconstruction": "https://github.com/colmap/colmap"
+}
