@@ -86,6 +86,7 @@ import tempfile
 import threading
 
 merge_lock = threading.Lock()
+MAX_MERGED_BYTES = 16 * 1024**3
 
 @app.post("/recordings/{identifier}/merge", dependencies=[Depends(auth)])
 def merge_recording(identifier: uuid.UUID):
@@ -106,7 +107,7 @@ def merge_recording(identifier: uuid.UUID):
         if not all(p.is_file() for p in paths):
             raise HTTPException(409, "Segment missing")
         total = sum(p.stat().st_size for p in paths)
-        if total > 500 * 1024**2:
+        if total > MAX_MERGED_BYTES - 64 * 1024**2:
             raise HTTPException(413, "Merged file exceeds current download limit")
         if shutil.disk_usage(directory).free < total * 2 + 1024**3:
             raise HTTPException(507, "Insufficient storage")
@@ -122,10 +123,10 @@ def merge_recording(identifier: uuid.UUID):
                 subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror",
                     "-f", "concat", "-safe", "1", "-i", str(listing),
                     "-map", "0:v:0", "-an", "-c", "copy", "-movflags", "+faststart",
-                    str(output)], check=True, timeout=300, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    str(output)], check=True, timeout=1800, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (subprocess.SubprocessError, OSError):
                 raise HTTPException(422, "Unable to merge segments")
-            if not output.is_file() or not 0 < output.stat().st_size <= 512 * 1024**2:
+            if not output.is_file() or not 0 < output.stat().st_size <= MAX_MERGED_BYTES:
                 raise HTTPException(413, "Invalid merged output size")
             os.replace(output, directory / (output_id + ".mp4"))
         return {"id": output_id, "segments": len(ids)}
