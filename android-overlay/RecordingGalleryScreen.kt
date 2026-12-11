@@ -31,6 +31,7 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var storage by remember { mutableStateOf("") }
+    var confirmCleanup by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf<java.util.UUID?>(null) }
     fun load(offset: Int) {
         if (busy || client == null) return
@@ -52,6 +53,25 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
         }
     }
     LaunchedEffect(client) { load(0) }
+    if (confirmCleanup && client != null) {
+        AlertDialog(onDismissRequest = { confirmCleanup = false }, title = { Text("Clean merged copies?") },
+            text = { Text("Delete tracked merged copies older than 24 hours. Original segments and phone Gallery files remain. Avoid cleanup during other downloads.") },
+            dismissButton = { TextButton(onClick = { confirmCleanup = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = {
+                confirmCleanup = false
+                busy = true
+                scope.launch {
+                    try {
+                        val removed = client.cleanupMerged()
+                        message = "Removed " + removed + " merged copies"
+                        storage = client.storage()
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { message = "Cleanup or storage refresh failed; refresh to verify" }
+                    finally { busy = false }
+                }
+            }) { Text("Delete merged copies") } })
+        return
+    }
     val playingId = playing
     if (playingId != null && profile != null && token != null) {
         RecordingPlaybackDialog(profile, token, playingId) { playing = null }
@@ -64,6 +84,7 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
             Column(Modifier.heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(profile?.name ?: "Select a remote server first")
                 if (storage.isNotEmpty()) Text(storage, style = MaterialTheme.typography.bodySmall)
+                TextButton(enabled = !busy && client != null, onClick = { confirmCleanup = true }) { Text("Clean old merged copies") }
                 if (profile != null && token == null) Text("Server credentials unavailable")
                 TextButton(enabled = !busy && client != null, onClick = { load(0) }) { Text("Refresh") }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
