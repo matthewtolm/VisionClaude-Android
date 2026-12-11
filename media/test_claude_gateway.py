@@ -42,3 +42,16 @@ class ClaudeGatewayTests(unittest.TestCase):
     def test_invalid_reply(self):
         with patch("app.channel_request", return_value={"status": "completed", "text": 42}):
             self.assertEqual(self.client.get("/claude/replies/" + str(uuid.uuid4()), headers=self.headers).status_code, 502)
+
+    def test_session_catalog(self):
+        self.assertEqual(self.client.get("/claude/sessions").status_code, 401)
+        self.assertEqual(self.client.get("/claude/sessions", headers=self.headers).status_code, 503)
+        with patch("app.channel_request", return_value={"sessions": ["repair", "general"]}) as channel:
+            response = self.client.get("/claude/sessions", headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"sessions": ["repair", "general"]})
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            channel.assert_called_once_with("/sessions")
+        for names in (None, "repair", ["../escape"], [42], ["same", "same"], ["x"] * 1001):
+            with patch("app.channel_request", return_value={"sessions": names}):
+                self.assertEqual(self.client.get("/claude/sessions", headers=self.headers).status_code, 502)
