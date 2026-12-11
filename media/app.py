@@ -463,3 +463,20 @@ def claude_sessions():
     if len(set(names)) != len(names):
         raise HTTPException(502, "Duplicate conversation names")
     return JSONResponse({"sessions": names}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/claude/active-session", dependencies=[Depends(auth)])
+def claude_active_session():
+    import re
+    from fastapi.responses import JSONResponse
+    result = channel_request("/health")
+    if result.get("service") != "visionclaude-channel" or result.get("version") != 1:
+        raise HTTPException(502, "Invalid channel health")
+    ready = result.get("mcp_initialized")
+    name = result.get("active_session")
+    if not isinstance(ready, bool) or (name is not None and (
+        not ready or not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name)
+    )):
+        raise HTTPException(502, "Invalid active session")
+    return JSONResponse({"ready": ready, "active_session": name},
+                        headers={"Cache-Control": "no-store"})
