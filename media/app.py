@@ -447,3 +447,19 @@ async def claude_vision(request: Request):
         except (ValueError, KeyError, TypeError, AttributeError):
             raise HTTPException(502, "Invalid channel identifier")
     return await run_in_threadpool(submit)
+
+
+@app.get("/claude/sessions", dependencies=[Depends(auth)])
+def claude_sessions():
+    import re
+    from fastapi.responses import JSONResponse
+    result = channel_request("/sessions")
+    names = result.get("sessions")
+    if not isinstance(names, list) or len(names) > 1000 or any(
+        not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name)
+        for name in names
+    ):
+        raise HTTPException(502, "Invalid conversation catalog")
+    if len(set(names)) != len(names):
+        raise HTTPException(502, "Duplicate conversation names")
+    return JSONResponse({"sessions": names}, headers={"Cache-Control": "no-store"})
