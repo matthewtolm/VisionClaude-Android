@@ -11,3 +11,10 @@ The launcher accepts `--name repair` with `new` or `resume`, alongside the requi
 
 ## Discovery and recovery
 Use `python channel/session_launcher.py list --workspace /path/to/workspace --config /path/to/mcp.json` to list saved names and UUIDs as JSON. Use `recover --name repair --session-id UUID` with the same workspace and config to resume a known existing session and save its pointer after successful exit. This can recover legacy or interrupted initial sessions when the UUID is known. The operator must verify the UUID belongs to the intended workspace. No automatic crash recovery, HTTP endpoint or Android selector yet. Listing includes saved pointers, not proof that the native transcript still exists. Tests use a simulated CLI.
+
+
+## Active conversation reporting
+The launcher passes the configured workspace and conversation name to the channel. Authenticated GET /claude/active-session returns readiness and the configured active name (or null). Android displays this alongside the saved catalog. This is a snapshot of MCP initialization, not proof of account authentication or native transcript identity; the active name may not yet appear in the saved catalog. Refresh manually to update.
+
+## Remote switching design (not implemented)
+A dedicated unprivileged supervisor must own the Claude process lifecycle, use only configured workspace/config paths, and serialize transitions. Reject new requests during draining, retain pending replies until delivered or explicitly abandoned, and require confirmation before interrupting work. Do not expose arbitrary commands, paths, environment values or shell execution through the gateway. Validate saved names against the workspace catalog. Report starting, ready, draining, stopped and failed states separately. Verify native session identity and channel activation on a real Claude installation before enabling remote switching. Preserve manual operator recovery if startup fails. Single-user deployment only until tenant isolation is implemented.
