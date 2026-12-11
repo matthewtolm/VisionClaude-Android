@@ -82,6 +82,8 @@ class MediaConnectionController(
     }
 
     fun startRecording(fps: Int = 10) = socket?.startRecording(fps) == true
+    fun startTimestampedRecording(fps: Int = 10) = socket?.startTimestampedRecording(fps, audio = false) == true
+    fun sendTimestampedFrame(timestampUs: Long, jpeg: ByteArray) = socket?.sendTimestampedFrame(timestampUs, jpeg) == true
     fun stopRecording() = socket?.stopRecording() == true
     fun sendFrame(jpeg: ByteArray) = socket?.sendFrame(jpeg) == true
 
