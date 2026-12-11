@@ -28,3 +28,14 @@ jobs:
       - name: Compile Android overlay
         working-directory: upstream/samples/CameraAccess
         run: bash gradlew :app:compileDebugKotlin --no-daemon
+
+      - name: Build debug APK
+        working-directory: upstream/samples/CameraAccess
+        run: bash gradlew :app:assembleDebug --no-daemon
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VisionClaude-Android-debug
+          path: upstream/samples/CameraAccess/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
