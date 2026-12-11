@@ -10,7 +10,7 @@ import subprocess
 
 class ContinuousRecorder:
     def __init__(self, directory, segment_seconds=600, duration_seconds=None,
-                 reserve_bytes=1024**3, clock=time.monotonic, audio=False):
+                 reserve_bytes=1024**3, clock=time.monotonic, audio=False, capture_timed=False):
         if not 1 <= segment_seconds <= 600:
             raise ValueError("Invalid segment duration")
         if duration_seconds is not None and duration_seconds <= 0:
@@ -24,6 +24,8 @@ class ContinuousRecorder:
         self.session_id = None
         self.segments = []
         self.fps = 10
+        self.capture_timed = capture_timed
+        self.total_frames = 0
         self.audio_enabled = audio
         self.audio = None
 
@@ -71,6 +73,7 @@ class ContinuousRecorder:
         if not self._space():
             raise RuntimeError("Insufficient storage")
         self.fps = fps
+        self.total_frames = 0
         self.recorder.start(fps)
         self.session_id = str(uuid.uuid4())
         self.segments = []
@@ -83,9 +86,9 @@ class ContinuousRecorder:
         if self.session_id is None:
             raise RuntimeError("No session")
         now = self.clock()
-        if (self.duration_seconds is not None and now-self.started >= self.duration_seconds) or not self._space():
+        if (self.duration_seconds is not None and (self.total_frames / self.fps if self.capture_timed else now-self.started) >= self.duration_seconds) or not self._space():
             return self.stop()
-        if self.recorder.frames and (now-self.segment_started >= self.segment_seconds or
+        if self.recorder.frames and ((not self.capture_timed and now-self.segment_started >= self.segment_seconds) or
                                      self.recorder.frames >= min(18000, self.fps*self.segment_seconds)):
             self.segments.append(self._finish_segment())
             self._persist("recording")
@@ -93,6 +96,7 @@ class ContinuousRecorder:
             self._open_audio()
             self.segment_started = now
         self.recorder.append(jpeg)
+        self.total_frames += 1
         return None
 
     def stop(self, interrupted=False):
