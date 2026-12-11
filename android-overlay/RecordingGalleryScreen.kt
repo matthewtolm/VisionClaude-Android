@@ -1,6 +1,8 @@
 package com.meta.wearable.dat.externalsampleapps.cameraaccess
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -64,6 +66,16 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
                     items(rows, key = { it.id.toString() }) { row ->
                         Text(DateFormat.getDateTimeInstance().format(Date(row.updatedMs)), style = MaterialTheme.typography.titleSmall)
                         Text(row.status + " · " + row.segments.size + " segments")
+                        val first = row.segments.firstOrNull()?.id
+                        val preview by produceState<android.graphics.Bitmap?>(null, client, first) {
+                            value = null
+                            if (client != null && first != null) {
+                                try { value = client.thumbnail(first) }
+                                catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { value = null }
+                            }
+                        }
+                        preview?.let { Image(it.asImageBitmap(), contentDescription = "Recording preview", modifier = Modifier.fillMaxWidth().height(120.dp)) }
                         if (row.status in listOf("completed", "interrupted", "partial") && row.segments.isNotEmpty()) {
                             TextButton(enabled = !busy && client != null && profile != null && token != null, onClick = {
                                 if (client != null && profile != null && token != null) {
