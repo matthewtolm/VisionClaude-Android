@@ -6,6 +6,7 @@ import time
 import uuid
 from recorder import Recorder
 from audio_mux import SegmentAudio
+from audio_buffer import AudioBuffer
 import subprocess
 
 class ContinuousRecorder:
@@ -28,6 +29,7 @@ class ContinuousRecorder:
         self.total_frames = 0
         self.audio_enabled = audio
         self.audio = None
+        self.audio_buffer = AudioBuffer(segment_seconds) if audio and capture_timed else None
 
     def _open_audio(self):
         if self.audio_enabled:
@@ -38,7 +40,23 @@ class ContinuousRecorder:
             raise ValueError("Audio not enabled")
         self.audio.append(pcm, offset_samples)
 
+    def append_timestamped_audio(self, timestamp_us, pcm):
+        if self.session_id is None or self.audio_buffer is None:
+            raise ValueError('Timestamped audio not enabled')
+        self.audio_buffer.push(timestamp_us, pcm, len(self.segments))
+        self._flush_audio()
+
+    def _flush_audio(self):
+        if self.audio_buffer is None or self.audio is None:
+            return
+        through = self.recorder.frames * 24000 // self.fps
+        for offset, pcm in self.audio_buffer.drain(len(self.segments), through):
+            skip = max(0, self.audio.samples - offset)
+            if skip < len(pcm)//2:
+                self.audio.append(pcm[skip*2:], offset+skip)
+
     def _finish_segment(self):
+        self._flush_audio()
         audio, self.audio = self.audio, None
         try:
             result = self.recorder.stop()
@@ -97,6 +115,7 @@ class ContinuousRecorder:
             self.segment_started = now
         self.recorder.append(jpeg)
         self.total_frames += 1
+        self._flush_audio()
         return None
 
     def stop(self, interrupted=False):
