@@ -160,7 +160,7 @@ source = vm.read_text()
 anchor = "    fun startStream() {"
 assert anchor in source
 source = source.replace(anchor, """    private val remoteCapture by lazy {
-        com.meta.wearable.dat.externalsampleapps.cameraaccess.network.RemoteVideoCapture(getApplication(), viewModelScope)
+        com.meta.wearable.dat.externalsampleapps.cameraaccess.network.RemoteVideoCapture(getApplication(), viewModelScope, audioStreamManager) { _uiState.value.isAudioStreaming || _uiState.value.isVoiceListening }
     }
     val remoteCaptureStatus get() = remoteCapture.status
     fun startRemoteCapture() = remoteCapture.start()
@@ -203,3 +203,17 @@ source = source.replace(anchor, """        modifier = modifier
     }
 }""", 1)
 screen.write_text(source)
+
+# Reserve the existing microphone manager while remote recording owns audio.
+vm = base / "stream/StreamViewModel.kt"
+source = vm.read_text()
+for method in ("startAudioStreaming", "toggleAudioStreaming"):
+    anchor = "    fun " + method + "() {"
+    assert anchor in source
+    source = source.replace(anchor, anchor + """
+        if (remoteCapture.microphoneReserved) {
+            _uiState.update { it.copy(errorMessage = "Stop remote recording before changing microphone mode") }
+            return
+        }
+""", 1)
+vm.write_text(source)
