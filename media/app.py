@@ -77,3 +77,57 @@ def retrieve_recording(identifier: uuid.UUID):
     if not target.is_file():
         raise HTTPException(404, "Recording not found")
     return FileResponse(target, media_type="application/json", headers={"Cache-Control": "no-store"})
+
+
+import json
+import shutil
+import subprocess
+import tempfile
+import threading
+
+merge_lock = threading.Lock()
+
+@app.post("/recordings/{identifier}/merge", dependencies=[Depends(auth)])
+def merge_recording(identifier: uuid.UUID):
+    directory = ROOT / "videos"
+    manifest = directory / (str(identifier) + ".session.json")
+    if not manifest.is_file():
+        raise HTTPException(404, "Recording not found")
+    if not merge_lock.acquire(blocking=False):
+        raise HTTPException(409, "Another merge is running")
+    try:
+        session = json.loads(manifest.read_text())
+        if session["status"] not in ("completed", "interrupted", "partial"):
+            raise HTTPException(409, "Recording not finalized")
+        ids = [str(uuid.UUID(s["id"])) for s in session["segments"]]
+        if not ids or len(ids) > 1440:
+            raise HTTPException(422, "Unsupported segment count")
+        paths = [directory / (i + ".mp4") for i in ids]
+        if not all(p.is_file() for p in paths):
+            raise HTTPException(409, "Segment missing")
+        total = sum(p.stat().st_size for p in paths)
+        if total > 500 * 1024**2:
+            raise HTTPException(413, "Merged file exceeds current download limit")
+        if shutil.disk_usage(directory).free < total * 2 + 1024**3:
+            raise HTTPException(507, "Insufficient storage")
+        output_id = str(uuid.uuid4())
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            work = Path(tmp)
+            listing = work / "segments.txt"
+            for i, path in enumerate(paths):
+                os.link(path, work / (str(i) + ".mp4"))
+            listing.write_text("".join("file '" + str(i) + ".mp4'\n" for i in range(len(paths))))
+            output = work / "merged.mp4"
+            try:
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror",
+                    "-f", "concat", "-safe", "1", "-i", str(listing),
+                    "-map", "0:v:0", "-an", "-c", "copy", "-movflags", "+faststart",
+                    str(output)], check=True, timeout=300, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (subprocess.SubprocessError, OSError):
+                raise HTTPException(422, "Unable to merge segments")
+            if not output.is_file() or not 0 < output.stat().st_size <= 512 * 1024**2:
+                raise HTTPException(413, "Invalid merged output size")
+            os.replace(output, directory / (output_id + ".mp4"))
+        return {"id": output_id, "segments": len(ids)}
+    finally:
+        merge_lock.release()
