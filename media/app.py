@@ -342,7 +342,7 @@ def claude_status():
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
             with opener.open(request, timeout=3) as response:
                 data = json.loads(response.read(8193))
-                available = data.get("service") == "visionclaude-channel" and data.get("version") == 1
+                available = data.get("service") == "visionclaude-channel" and data.get("version") == 1 and data.get("mcp_initialized") is True
         except (OSError, ValueError, TypeError, AttributeError):
             pass
     return {"channel_available": available, "account_status": "unverified"}
