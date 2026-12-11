@@ -120,9 +120,17 @@ def merge_recording(identifier: uuid.UUID):
             listing.write_text("".join("file '" + str(i) + ".mp4'\n" for i in range(len(paths))))
             output = work / "merged.mp4"
             try:
+                audio_flags = []
+                for path in paths:
+                    probe = subprocess.check_output(["ffprobe", "-v", "error",
+                        "-select_streams", "a:0", "-show_entries", "stream=codec_name",
+                        "-of", "json", str(path)], timeout=15)
+                    audio_flags.append(bool(json.loads(probe)["streams"]))
+                if any(audio_flags) and not all(audio_flags):
+                    raise HTTPException(422, "Mixed audio and silent segments; originals retained")
                 subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-xerror",
                     "-f", "concat", "-safe", "1", "-i", str(listing),
-                    "-map", "0:v:0", "-an", "-c", "copy", "-movflags", "+faststart",
+                    "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart",
                     str(output)], check=True, timeout=1800, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except (subprocess.SubprocessError, OSError):
                 raise HTTPException(422, "Unable to merge segments")
