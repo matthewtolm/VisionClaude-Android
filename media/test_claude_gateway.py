@@ -1,0 +1,44 @@
+import os
+import unittest
+import uuid
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from app import app
+
+class ClaudeGatewayTests(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(os.environ, {"MEDIA_TOKEN": "m" * 32, "VISIONCLAUDE_CHANNEL_TOKEN": ""})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.client = TestClient(app)
+        self.headers = {"Authorization": "Bearer " + "m" * 32}
+
+    def test_auth_required(self):
+        self.assertEqual(self.client.post("/claude/messages", json={"text": "hello"}).status_code, 401)
+
+    def test_invalid_and_oversized(self):
+        for body in ({}, {"text": " "}, {"text": 123}, {"text": "x" * 8001}):
+            self.assertEqual(self.client.post("/claude/messages", json=body, headers=self.headers).status_code, 422)
+        self.assertEqual(self.client.post("/claude/messages", content=b"x" * 32769, headers=self.headers).status_code, 413)
+
+    def test_unconfigured(self):
+        self.assertEqual(self.client.post("/claude/messages", json={"text": "hello"}, headers=self.headers).status_code, 503)
+        self.assertEqual(self.client.get("/claude/status", headers=self.headers).json(),
+                         {"channel_available": False, "account_status": "unverified"})
+
+    def test_roundtrip_mock(self):
+        identifier = str(uuid.uuid4())
+        with patch("app.channel_request", return_value={"id": identifier}) as channel:
+            response = self.client.post("/claude/messages", json={"text": "hello"}, headers=self.headers)
+            self.assertEqual(response.status_code, 202)
+            self.assertEqual(response.json(), {"id": identifier})
+            self.assertEqual(channel.call_args.args[:2], ("/message", "POST"))
+        for reply in ({"status": "pending"}, {"status": "completed", "text": "hello"}):
+            with patch("app.channel_request", return_value=reply):
+                response = self.client.get("/claude/replies/" + identifier, headers=self.headers)
+                self.assertEqual(response.json(), reply)
+                self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_invalid_reply(self):
+        with patch("app.channel_request", return_value={"status": "completed", "text": 42}):
+            self.assertEqual(self.client.get("/claude/replies/" + str(uuid.uuid4()), headers=self.headers).status_code, 502)
