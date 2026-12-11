@@ -136,6 +136,8 @@ def merge_recording(identifier: uuid.UUID):
                 raise HTTPException(422, "Unable to merge segments")
             if not output.is_file() or not 0 < output.stat().st_size <= MAX_MERGED_BYTES:
                 raise HTTPException(413, "Invalid merged output size")
+            marker = directory / (output_id + ".merged.json")
+            marker.write_text(json.dumps({"id": output_id, "source": str(identifier)}))
             os.replace(output, directory / (output_id + ".mp4"))
         return {"id": output_id, "segments": len(ids)}
     finally:
@@ -209,3 +211,27 @@ def video_thumbnail(identifier: uuid.UUID):
                 raise HTTPException(422, "Thumbnail unavailable")
     finally:
         thumbnail_lock.release()
+
+
+@app.get("/storage", dependencies=[Depends(auth)])
+def storage_stats():
+    ROOT.mkdir(parents=True, exist_ok=True)
+    usage = shutil.disk_usage(ROOT)
+    directory = ROOT / "videos"
+    merged_bytes = 0
+    merged_count = 0
+    for marker in directory.glob("*.merged.json"):
+        try:
+            identifier = str(uuid.UUID(marker.name.removesuffix(".merged.json")))
+            data = json.loads(marker.read_text())
+            if data["id"] != identifier:
+                continue
+            video = directory / (identifier + ".mp4")
+            if video.is_file():
+                merged_bytes += video.stat().st_size
+                merged_count += 1
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return {"capacity_bytes": usage.total, "free_bytes": usage.free,
+            "used_bytes": usage.used, "merged_bytes": merged_bytes,
+            "merged_count": merged_count}
