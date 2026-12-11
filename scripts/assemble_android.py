@@ -52,3 +52,16 @@ for name in ("WearablesUiState.kt", "WearablesViewModel.kt"):
     source = source.replace("deviceSelector.activeDevice(Wearables.devices)", "deviceSelector.activeDeviceFlow()")
     source = source.replace("val deviceSelector: DeviceSelector = AutoDeviceSelector()", "val deviceSelector: DeviceSelector by lazy { AutoDeviceSelector() }")
     path.write_text(source)
+
+# Adapt mock-device APIs without replacing A11yGlass's debug UI.
+mock = wearables.parent / "mockdevicekit"
+for name in ("MockDeviceKitUiState.kt", "MockDeviceKitViewModel.kt"):
+    path = mock / name
+    source = path.read_text().replace("MockRaybanMeta", "MockGlasses")
+    if name == "MockDeviceKitViewModel.kt":
+        source = source.replace("import com.meta.wearable.dat.mockdevice.api.MockGlasses", "import com.meta.wearable.dat.mockdevice.api.MockGlasses\nimport com.meta.wearable.dat.mockdevice.api.GlassesModel")
+        source = source.replace("val mockDevice = mockDeviceKit.pairRaybanMeta()", """mockDeviceKit.enable()
+        val mockDevice = mockDeviceKit.pairGlasses(GlassesModel.RAYBAN_META).getOrNull()
+            ?: error("Mock glasses pairing failed")""")
+        source = source.replace(".getCameraKit()", ".services.camera")
+    path.write_text(source)
