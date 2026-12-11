@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from PIL import Image
 from continuous_recorder import ContinuousRecorder
+from timestamp_packets import parse_packet, VideoPacer
 
 router = APIRouter()
 session_lock = asyncio.Lock()
@@ -37,8 +38,9 @@ async def media_socket(ws: WebSocket):
         await ws.accept()
         directory = (Path(os.environ.get("MEDIA_DIRECTORY", "media-data")) / "videos")
         recorder = ContinuousRecorder(directory)
+        pacer = None
         try:
-            await ws.send_json({"type": "ready", "version": 1})
+            await ws.send_json({"type": "ready", "version": 1, "recording_versions": [1, 2]})
             while True:
                 message = await asyncio.wait_for(ws.receive(), timeout=30)
                 if message["type"] == "websocket.disconnect":
@@ -47,6 +49,17 @@ async def media_socket(ws: WebSocket):
                     if recorder.session_id is None:
                         continue
                     payload = message["bytes"]
+                    if pacer is not None:
+                        tag, timestamp, data = parse_packet(payload)
+                        if tag != b"VID2":
+                            raise ValueError("Timestamped audio not enabled yet")
+                        frame = await asyncio.to_thread(validated_frame, data)
+                        for paced in pacer.frames(timestamp, frame):
+                            result = await asyncio.to_thread(recorder.append, paced)
+                            if result is not None:
+                                await ws.send_json({"type": "record.stopped", **result})
+                                break
+                        continue
                     if payload.startswith(b"PCM1"):
                         if len(payload) < 10:
                             raise ValueError("Invalid audio packet")
@@ -85,6 +98,12 @@ async def media_socket(ws: WebSocket):
                         audio = command.get("audio", False)
                         if type(audio) is not bool:
                             raise ValueError("Invalid audio preference")
+                        version = command.get("version", 1)
+                        if type(version) is not int or version not in (1, 2):
+                            raise ValueError("Unsupported recording protocol")
+                        if version == 2 and audio:
+                            raise ValueError("Timestamped audio not enabled yet")
+                        pacer = VideoPacer(fps) if version == 2 else None
                         recorder = ContinuousRecorder(directory, segment_seconds=segment, duration_seconds=duration, audio=audio)
                         identifier = await asyncio.to_thread(recorder.start, fps)
                         await ws.send_json({"type": "record.started", "id": identifier})
