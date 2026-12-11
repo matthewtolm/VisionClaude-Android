@@ -325,3 +325,24 @@ def delete_recording(identifier: uuid.UUID, confirm: bool = False):
         return {"removed_segments": removed}
     finally:
         merge_lock.release()
+
+
+@app.get("/claude/status", dependencies=[Depends(auth)])
+def claude_status():
+    import urllib.request
+    token = os.environ.get("VISIONCLAUDE_CHANNEL_TOKEN", "")
+    available = False
+    if len(token) >= 32:
+        try:
+            request = urllib.request.Request("http://127.0.0.1:18790/health",
+                headers={"Authorization": "Bearer " + token})
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, req, fp, code, msg, headers, newurl):
+                    return None
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+            with opener.open(request, timeout=3) as response:
+                data = json.loads(response.read(8193))
+                available = data.get("service") == "visionclaude-channel" and data.get("version") == 1
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+    return {"channel_available": available, "account_status": "unverified"}
