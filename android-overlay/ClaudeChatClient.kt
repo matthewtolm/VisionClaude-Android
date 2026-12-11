@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import android.os.SystemClock
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
 import org.json.JSONObject
@@ -29,9 +30,29 @@ class ClaudeChatClient(private val profile: ServerProfile, private val token: St
         }
     }
 
+    suspend fun askImage(text: String, jpeg: ByteArray): String {
+        require(text.isNotBlank() && text.length <= 1000 && jpeg.size in 1..1048576)
+        val id = withContext(Dispatchers.IO) {
+            val url = (profile.baseUrl + "claude/vision").toHttpUrl().newBuilder().addQueryParameter("text", text).build()
+            val req = Request.Builder().url(url).header("Authorization", "Bearer " + token)
+                .post(jpeg.toRequestBody("image/jpeg".toMediaType())).build()
+            client.newCall(req).execute().use { response ->
+                check(response.isSuccessful)
+                val bytes = response.peekBody(8193).bytes()
+                check(bytes.size <= 8192)
+                UUID.fromString(JSONObject(bytes.toString(Charsets.UTF_8)).getString("id"))
+            }
+        }
+        return awaitReply(id)
+    }
+
     suspend fun ask(text: String): String {
         require(text.isNotBlank() && text.length <= 8000)
         val id = UUID.fromString(request("claude/messages", text).getString("id"))
+        return awaitReply(id)
+    }
+
+    private suspend fun awaitReply(id: UUID): String {
         val deadline = SystemClock.elapsedRealtime() + 290000
         while (SystemClock.elapsedRealtime() < deadline) {
             delay(1500)
