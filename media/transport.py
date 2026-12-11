@@ -51,8 +51,9 @@ async def media_socket(ws: WebSocket):
                     payload = message["bytes"]
                     if pacer is not None:
                         tag, timestamp, data = parse_packet(payload)
-                        if tag != b"VID2":
-                            raise ValueError("Timestamped audio not enabled yet")
+                        if tag == b"PCM2":
+                            await asyncio.to_thread(recorder.append_timestamped_audio, timestamp, data)
+                            continue
                         frame = await asyncio.to_thread(validated_frame, data)
                         for paced in pacer.frames(timestamp, frame):
                             result = await asyncio.to_thread(recorder.append, paced)
@@ -101,8 +102,6 @@ async def media_socket(ws: WebSocket):
                         version = command.get("version", 1)
                         if type(version) is not int or version not in (1, 2):
                             raise ValueError("Unsupported recording protocol")
-                        if version == 2 and audio:
-                            raise ValueError("Timestamped audio not enabled yet")
                         pacer = VideoPacer(fps) if version == 2 else None
                         recorder = ContinuousRecorder(directory, segment_seconds=segment, duration_seconds=duration, audio=audio, capture_timed=version == 2)
                         identifier = await asyncio.to_thread(recorder.start, fps)
