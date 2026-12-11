@@ -28,4 +28,15 @@ jobs:
         run: |
           docker run -d --name visionclaude-ci -p 127.0.0.1:8080:8080 -e MEDIA_TOKEN="$(openssl rand -hex 32)" visionclaude-ci
           trap 'docker logs visionclaude-ci; docker rm -f visionclaude-ci' EXIT
-          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health
+          for attempt in $(seq 1 60); do
+            if curl --silent --show-error --fail --max-time 2 http://127.0.0.1:8080/health; then
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' visionclaude-ci)" != true ]; then
+              docker inspect -f '{{.State.ExitCode}} {{.State.Error}}' visionclaude-ci
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "Container did not become healthy"
+          exit 1
