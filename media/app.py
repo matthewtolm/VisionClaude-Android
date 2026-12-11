@@ -235,3 +235,43 @@ def storage_stats():
     return {"capacity_bytes": usage.total, "free_bytes": usage.free,
             "used_bytes": usage.used, "merged_bytes": merged_bytes,
             "merged_count": merged_count}
+
+
+@app.post("/storage/cleanup-merged", dependencies=[Depends(auth)])
+def cleanup_merged(confirm: bool = False):
+    import time
+    if not confirm:
+        raise HTTPException(422, "Explicit confirmation required")
+    if not merge_lock.acquire(blocking=False):
+        raise HTTPException(409, "Merge in progress")
+    try:
+        directory = ROOT / "videos"
+        cutoff = time.time() - 86400
+        removed = 0
+        reclaimed = 0
+        skipped = 0
+        for marker in directory.glob("*.merged.json"):
+            try:
+                identifier = str(uuid.UUID(marker.name.removesuffix(".merged.json")))
+                if marker.is_symlink() or marker.stat().st_size > 4096:
+                    continue
+                data = json.loads(marker.read_text())
+                if data["id"] != identifier:
+                    continue
+                uuid.UUID(data["source"])
+                video = directory / (identifier + ".mp4")
+                if video.is_symlink() or not video.is_file():
+                    continue
+                stat = video.stat()
+                if max(stat.st_mtime, marker.stat().st_mtime) > cutoff:
+                    skipped += 1
+                    continue
+                video.unlink()
+                removed += 1
+                reclaimed += stat.st_size
+                marker.unlink(missing_ok=True)
+            except (OSError, ValueError, KeyError, TypeError):
+                skipped += 1
+        return {"removed": removed, "reclaimed_bytes": reclaimed, "skipped": skipped}
+    finally:
+        merge_lock.release()
