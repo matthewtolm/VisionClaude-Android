@@ -138,10 +138,11 @@ source = source.replace("import androidx.compose.runtime.Composable", """import 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.TextButton
-import com.meta.wearable.dat.externalsampleapps.cameraaccess.RemoteServersDialog""")
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.RemoteServersDialog
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.RecordingGalleryDialog""")
 anchor = "  val snackbarHostState = remember { SnackbarHostState() }"
 assert anchor in source
-source = source.replace(anchor, anchor + "\n  var showRemoteServers by remember { mutableStateOf(false) }")
+source = source.replace(anchor, anchor + "\n  var showRemoteServers by remember { mutableStateOf(false) }\n  var showRecordingGallery by remember { mutableStateOf(false) }")
 anchor = "      SnackbarHost("
 assert anchor in source
 source = source.replace(anchor, """      if (!uiState.isStreaming) {
@@ -149,7 +150,7 @@ source = source.replace(anchor, """      if (!uiState.isStreaming) {
             onClick = { showRemoteServers = true },
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 8.dp)
         ) { Text("Remote servers") }
-        if (showRemoteServers) RemoteServersDialog(onClose = { showRemoteServers = false })
+        TextButton(onClick = { showRecordingGallery = true },\n            modifier = Modifier.align(Alignment.TopEnd).padding(top = 96.dp, end = 8.dp)\n        ) { Text("Recordings") }\n        if (showRecordingGallery) RecordingGalleryDialog(onClose = { showRecordingGallery = false })\n        if (showRemoteServers) RemoteServersDialog(onClose = { showRemoteServers = false })
       }
 
 """ + anchor)
