@@ -1,0 +1,8 @@
+# Linux personal server only. Use with compose.yaml.
+services:
+  media:
+    network_mode: host
+    ports: !reset []
+    environment:
+      VISIONCLAUDE_CHANNEL_TOKEN: ${VISIONCLAUDE_CHANNEL_TOKEN:?Set channel token}
+    command: ["uvicorn","app:app","--host","127.0.0.1","--port","8080","--limit-concurrency","8","--ws-max-size","2097152","--ws-max-queue","2"]
