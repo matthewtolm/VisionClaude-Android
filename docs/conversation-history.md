@@ -5,3 +5,6 @@ Use Claude Code native session transcripts, not a duplicate Android transcript d
 Native transcripts can include prompts, tool results and camera images. Not saving raw audio or separate JPEG files does not prevent Claude Code from retaining derived content. Native retention settings apply. Regular Claude.ai chat history synchronization is not implemented.
 
 Planned: named sessions, Android history controls, voice commands for new/resume, official Remote Control compatibility, retention controls and live restart validation. No automatic deletion of native transcripts.
+
+## Named conversations
+The launcher accepts `--name repair` with `new` or `resume`, alongside the required workspace and config arguments. Names contain 1–64 ASCII letters, digits, underscores or hyphens. Pointers are scoped to the resolved workspace. Existing names cannot be overwritten by new launches. The legacy `~/.visionclaude/session-id` is not automatically migrated; use its UUID with official Claude Code resume in the original workspace for recovery. A new named pointer is saved only after a successful normal exit; interrupted initial launches require recovery using the printed UUID. Only one launcher process per OS account is allowed. Tests use a fake CLI, not a live Claude account. Android selection and custom channel activation remain pending.
