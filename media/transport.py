@@ -3,6 +3,7 @@ import io
 import json
 import os
 import secrets
+import struct
 from pathlib import Path
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from PIL import Image
@@ -45,8 +46,18 @@ async def media_socket(ws: WebSocket):
                 if message.get("bytes") is not None:
                     if recorder.session_id is None:
                         continue
-                    frame = await asyncio.to_thread(validated_frame, message["bytes"])
+                    payload = message["bytes"]
+                    if payload.startswith(b"PCM1"):
+                        if len(payload) < 10:
+                            raise ValueError("Invalid audio packet")
+                        offset = struct.unpack(">I", payload[4:8])[0]
+                        await asyncio.to_thread(recorder.append_audio, payload[8:], offset)
+                        continue
+                    frame = await asyncio.to_thread(validated_frame, payload)
+                    previous = len(recorder.segments)
                     result = await asyncio.to_thread(recorder.append, frame)
+                    if result is None and len(recorder.segments) != previous:
+                        await ws.send_json({"type": "record.segment", "index": len(recorder.segments)})
                     if result is not None:
                         await ws.send_json({"type": "record.stopped", **result})
                 elif message.get("text") is not None:
@@ -71,7 +82,10 @@ async def media_socket(ws: WebSocket):
                             raise ValueError("Invalid segment")
                         if recorder.session_id is not None:
                             raise RuntimeError("Recording already active")
-                        recorder = ContinuousRecorder(directory, segment_seconds=segment, duration_seconds=duration)
+                        audio = command.get("audio", False)
+                        if type(audio) is not bool:
+                            raise ValueError("Invalid audio preference")
+                        recorder = ContinuousRecorder(directory, segment_seconds=segment, duration_seconds=duration, audio=audio)
                         identifier = await asyncio.to_thread(recorder.start, fps)
                         await ws.send_json({"type": "record.started", "id": identifier})
                     elif kind == "record.stop":
