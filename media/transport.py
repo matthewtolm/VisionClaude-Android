@@ -89,6 +89,6 @@ async def media_socket(ws: WebSocket):
         finally:
             if recorder.session_id is not None:
                 try:
-                    await asyncio.to_thread(recorder.stop)
+                    await asyncio.to_thread(recorder.stop, True)
                 except (RuntimeError, OSError):
                     pass
