@@ -1,0 +1,4 @@
+# Media protocol v1
+Connect to /ws/media with Authorization: Bearer TOKEN. Use WSS behind a trusted TLS reverse proxy; current Compose is localhost-only. One active connection per server process. Server sends ready/version. Client sends JSON ping, record.start with integer fps 1–30, record.stop; server acknowledges pong, record.started/id, record.stopped/id/frames. Binary messages are JPEG frames, max 2 MiB and 2.1 million decoded pixels. Frames outside recording are discarded. Idle timeout 30 seconds; send ping during idle. Disconnect attempts finalization. No automatic restart after reconnect.
+
+Prototype only: FFmpeg pipe writes may block; wall-clock pacing, audio, playback/download API, persistent quotas, robust reconnect, TLS and Android wiring remain pending. Fixed-rate output does not preserve actual capture timestamps. Tests not executed. Do not expose publicly.
