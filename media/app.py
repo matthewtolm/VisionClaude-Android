@@ -180,3 +180,32 @@ def list_recordings(limit: int = 50, offset: int = 0):
         except (ValueError, OSError, KeyError, TypeError):
             continue
     return {"recordings": results, "next_offset": offset + limit if offset + limit < len(entries) else None}
+
+
+thumbnail_lock = threading.BoundedSemaphore(2)
+
+@app.get("/videos/{identifier}/thumbnail", dependencies=[Depends(auth)])
+def video_thumbnail(identifier: uuid.UUID):
+    from fastapi.responses import Response
+    target = ROOT / "videos" / (str(identifier) + ".mp4")
+    if not target.is_file():
+        raise HTTPException(404, "Video not found")
+    if not thumbnail_lock.acquire(blocking=False):
+        raise HTTPException(429, "Thumbnail generator busy")
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "preview.jpg"
+            try:
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1",
+                    "-i", str(target), "-map", "0:v:0", "-frames:v", "1",
+                    "-vf", "scale=320:180:force_original_aspect_ratio=decrease",
+                    "-q:v", "5", "-threads", "1", str(output)],
+                    check=True, timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if not output.is_file() or not 0 < output.stat().st_size <= 262144:
+                    raise ValueError("Invalid thumbnail")
+                return Response(output.read_bytes(), media_type="image/jpeg",
+                                headers={"Cache-Control": "no-store"})
+            except (OSError, ValueError, subprocess.SubprocessError):
+                raise HTTPException(422, "Thumbnail unavailable")
+    finally:
+        thumbnail_lock.release()
