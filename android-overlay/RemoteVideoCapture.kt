@@ -2,6 +2,9 @@ package com.meta.wearable.dat.externalsampleapps.cameraaccess.network
 
 import android.content.Context
 import android.os.SystemClock
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.DeviceSafetyMonitor
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.SafetyAction
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.RecordingSettings
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +20,40 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
     private var origin = 0L
     private var lastFrame = -100000L
 
+    private var safety = SafetyAction.NORMAL
+    private var cameraActive = false
+    private var autoAttempted = false
+    private val monitor = DeviceSafetyMonitor(context) { _, _, action ->
+        safety = action
+        if (action == SafetyAction.STOP && connection != null) {
+            finish()
+            mutableStatus.value = "Recording stopped: phone battery or temperature"
+        } else if (action == SafetyAction.WARN && recording) {
+            mutableStatus.value = "Remote recording active · battery/thermal warning"
+        }
+    }
+
+    fun cameraStarted() {
+        if (cameraActive) return
+        cameraActive = true
+        autoAttempted = false
+        try { monitor.start() } catch (_: RuntimeException) {
+            safety = SafetyAction.STOP
+            mutableStatus.value = "Device safety monitoring unavailable"
+        }
+    }
+
+    fun cameraStopped() {
+        cameraActive = false
+        stop()
+        monitor.close()
+    }
+
     fun start() {
+        if (!cameraActive || safety == SafetyAction.STOP) {
+            mutableStatus.value = "Recording unavailable: camera or device safety"
+            return
+        }
         if (connection != null) return
         val profile = ServerProfiles(context).selected()
         if (profile == null) { mutableStatus.value = "Select a remote server first"; return }
@@ -63,6 +99,10 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
     }
 
     fun frame(jpeg: ByteArray, width: Int, height: Int) {
+        if (cameraActive && !autoAttempted) {
+            autoAttempted = true
+            if (RecordingSettings(context).autoRecord.value) start()
+        }
         if (!recording || jpeg.size !in 4..2097140 || width.toLong() * height > 2100000) return
         val timestamp = (SystemClock.elapsedRealtimeNanos() - origin) / 1000
         if (timestamp - lastFrame < 100000) return
@@ -76,7 +116,8 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
         recording = false
         mutableStatus.value = "Finalizing remote recording"
         if (connection?.stopRecording() != true) { stop(); return }
-        scope.launch { delay(15000); if (!requested && connection != null) stop() }
+        val finishing = connection
+        scope.launch { delay(15000); if (!requested && connection === finishing) stop() }
     }
 
     fun stop() {
