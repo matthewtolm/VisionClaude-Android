@@ -30,6 +30,7 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
     var next by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var storage by remember { mutableStateOf("") }
     var playing by remember { mutableStateOf<java.util.UUID?>(null) }
     fun load(offset: Int) {
         if (busy || client == null) return
@@ -40,6 +41,11 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
                 val page = client.list(offset)
                 rows = if (offset == 0) page.recordings else (rows + page.recordings).distinctBy { it.id }
                 next = page.nextOffset
+                if (offset == 0) {
+                    try { storage = client.storage() }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { storage = "Server storage statistics unavailable" }
+                }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { message = "Unable to load recordings" }
             finally { busy = false }
@@ -57,6 +63,7 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
         text = {
             Column(Modifier.heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(profile?.name ?: "Select a remote server first")
+                if (storage.isNotEmpty()) Text(storage, style = MaterialTheme.typography.bodySmall)
                 if (profile != null && token == null) Text("Server credentials unavailable")
                 TextButton(enabled = !busy && client != null, onClick = { load(0) }) { Text("Refresh") }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
