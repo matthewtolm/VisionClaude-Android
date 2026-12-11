@@ -1,4 +1,5 @@
 import os
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -24,9 +25,9 @@ class SessionLauncherTests(unittest.TestCase):
         fake.chmod(0o700)
         self.env = dict(os.environ, HOME=str(self.root), PATH=str(self.bin)+os.pathsep+os.environ["PATH"], VISIONCLAUDE_CHANNEL_TOKEN="x"*32)
 
-    def launch(self, mode, name="default", workspace=None, code=0):
+    def launch(self, mode, name="default", workspace=None, code=0, extra=()):
         return subprocess.run([sys.executable, str(LAUNCHER), mode, "--name", name,
-                               "--workspace", str(workspace or self.workspace), "--config", str(self.config)],
+                               "--workspace", str(workspace or self.workspace), "--config", str(self.config), *extra],
                               env=dict(self.env, FAKE_EXIT=str(code)), capture_output=True, text=True)
 
     def args(self):
@@ -52,6 +53,22 @@ class SessionLauncherTests(unittest.TestCase):
         self.assertEqual(self.launch("new", "failed", code=7).returncode, 7)
         self.assertNotEqual(self.launch("resume", "failed").returncode, 0)
         self.assertNotEqual(self.launch("new", "../escape").returncode, 0)
+
+    def test_list_and_recover(self):
+        self.assertEqual(self.launch("new", "repair").returncode, 0)
+        identifier = self.args()[1]
+        listing = self.launch("list")
+        self.assertEqual(listing.returncode, 0)
+        self.assertEqual(json.loads(listing.stdout), [{"name": "repair", "session_id": identifier}])
+        recovered = str(uuid.uuid4())
+        self.assertEqual(self.launch("recover", "recovered", extra=("--session-id", recovered)).returncode, 0)
+        self.assertEqual(self.args()[:2], ["--resume", recovered])
+        self.assertEqual(self.launch("resume", "recovered").returncode, 0)
+        self.assertEqual(self.args()[:2], ["--resume", recovered])
+        self.assertNotEqual(self.launch("recover", "repair", extra=("--session-id", recovered)).returncode, 0)
+        self.assertNotEqual(self.launch("recover", "invalid", extra=("--session-id", "bad")).returncode, 0)
+        self.assertNotEqual(self.launch("recover", "failed", code=7, extra=("--session-id", recovered)).returncode, 0)
+        self.assertNotEqual(self.launch("resume", "failed").returncode, 0)
 
 if __name__ == "__main__":
     unittest.main()
