@@ -130,3 +130,27 @@ for relative in ("stream/StreamUiState.kt", "ui/StreamScreen.kt", "stream/Stream
         deviceSession?.stop()
         deviceSession = null""")
     path.write_text(source)
+
+# Keep the validated stream screen untouched; expose settings before streaming.
+scaffold = base / "ui/CameraAccessScaffold.kt"
+source = scaffold.read_text()
+source = source.replace("import androidx.compose.runtime.Composable", """import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.RemoteServersDialog""")
+anchor = "  val snackbarHostState = remember { SnackbarHostState() }"
+assert anchor in source
+source = source.replace(anchor, anchor + "\n  var showRemoteServers by remember { mutableStateOf(false) }")
+anchor = "      SnackbarHost("
+assert anchor in source
+source = source.replace(anchor, """      if (!uiState.isStreaming) {
+        TextButton(
+            onClick = { showRemoteServers = true },
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 8.dp)
+        ) { Text("Remote servers") }
+        if (showRemoteServers) RemoteServersDialog(onClose = { showRemoteServers = false })
+      }
+
+""" + anchor)
+scaffold.write_text(source)
