@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ClaudeChatDialog(onClose: () -> Unit) {
+fun ClaudeChatDialog(image: ByteArray? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     val profile = remember { ServerProfiles(context).selected() }
     val scope = rememberCoroutineScope()
@@ -27,6 +27,7 @@ fun ClaudeChatDialog(onClose: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(profile?.name ?: "Select a remote server first")
+                if (image != null) Text("Current glasses frame attached. Sending shares it with Claude.")
                 LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
                     items(messages) { message ->
                         Column(Modifier.padding(vertical = 6.dp)) {
@@ -37,7 +38,7 @@ fun ClaudeChatDialog(onClose: () -> Unit) {
                 }
                 if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 if (error.isNotEmpty()) Text(error)
-                OutlinedTextField(value = prompt, onValueChange = { if (it.length <= 8000) prompt = it },
+                OutlinedTextField(value = prompt, onValueChange = { if (it.length <= (if (image == null) 8000 else 1000)) prompt = it },
                     label = { Text("Question") }, enabled = !busy, maxLines = 4)
                 Button(enabled = profile != null && !busy && prompt.isNotBlank(), onClick = {
                     val selected = profile ?: return@Button
@@ -51,7 +52,8 @@ fun ClaudeChatDialog(onClose: () -> Unit) {
                             val token = withContext(Dispatchers.IO) {
                                 ServerCredentials(context).load(selected.id) ?: error("Missing server token")
                             }
-                            val reply = ClaudeChatClient(selected, token).ask(question)
+                            val client = ClaudeChatClient(selected, token)
+                            val reply = if (image == null) client.ask(question) else client.askImage(question, image)
                             messages = (messages + ("Claude" to reply)).takeLast(40)
                         } catch (e: CancellationException) { throw e }
                         catch (_: Exception) { error = "Request failed or timed out. Check Claude Code setup before retrying." }
