@@ -58,6 +58,24 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
                     items(rows, key = { it.id.toString() }) { row ->
                         Text(DateFormat.getDateTimeInstance().format(Date(row.updatedMs)), style = MaterialTheme.typography.titleSmall)
                         Text(row.status + " · " + row.segments.size + " segments")
+                        if (row.status in listOf("completed", "interrupted", "partial") && row.segments.isNotEmpty()) {
+                            TextButton(enabled = !busy && client != null && profile != null && token != null, onClick = {
+                                if (client != null && profile != null && token != null) {
+                                    busy = true
+                                    message = if (row.segments.size == 1) "Downloading recording..." else "Merging recording on server..."
+                                    scope.launch {
+                                        try {
+                                            val id = if (row.segments.size == 1) row.segments.first().id else client.merge(row.id)
+                                            message = "Downloading complete recording..."
+                                            VideoDownloader(profile.baseUrl, token).downloadToGallery(context, id)
+                                            message = "Complete recording saved to phone Gallery"
+                                        } catch (e: CancellationException) { throw e }
+                                        catch (_: Exception) { message = "Merge or download failed; original segments retained" }
+                                        finally { busy = false }
+                                    }
+                                }
+                            }) { Text(if (row.segments.size == 1) "Save entire recording" else "Merge and save entire recording") }
+                        }
                         row.segments.forEachIndexed { index, segment ->
                             Text("Segment " + (index + 1) + " · " + (segment.bytes / 1048576) + " MiB")
                             TextButton(enabled = !busy && profile != null && token != null && row.status != "recording", onClick = {
