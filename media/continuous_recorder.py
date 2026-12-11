@@ -1,4 +1,6 @@
 """Segmented recording engine; transport integration is separate."""
+import json
+import os
 import shutil
 import time
 import uuid
@@ -21,6 +23,15 @@ class ContinuousRecorder:
         self.segments = []
         self.fps = 10
 
+    def _persist(self, status):
+        target = self.directory / (self.session_id + ".session.json")
+        temporary = target.with_suffix(".tmp")
+        with temporary.open("w") as out:
+            json.dump({"id": self.session_id, "status": status, "segments": self.segments}, out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temporary, target)
+
     def _space(self):
         return shutil.disk_usage(self.directory).free >= self.reserve_bytes + 536870912
 
@@ -35,6 +46,7 @@ class ContinuousRecorder:
         self.session_id = str(uuid.uuid4())
         self.segments = []
         self.started = self.segment_started = self.clock()
+        self._persist("recording")
         return self.session_id
 
     def append(self, jpeg):
@@ -46,12 +58,13 @@ class ContinuousRecorder:
         if self.recorder.frames and (now-self.segment_started >= self.segment_seconds or
                                      self.recorder.frames >= min(18000, self.fps*self.segment_seconds)):
             self.segments.append(self.recorder.stop())
+            self._persist("recording")
             self.recorder.start(self.fps)
             self.segment_started = now
         self.recorder.append(jpeg)
         return None
 
-    def stop(self):
+    def stop(self, interrupted=False):
         if self.session_id is None:
             raise RuntimeError("No session")
         try:
@@ -59,7 +72,9 @@ class ContinuousRecorder:
                 try:
                     self.segments.append(self.recorder.stop())
                 except (RuntimeError, OSError):
+                    self._persist("partial")
                     return {"id": self.session_id, "segments": list(self.segments), "partial": True}
+            self._persist("interrupted" if interrupted else "completed")
             return {"id": self.session_id, "segments": list(self.segments), "partial": False}
         finally:
             self.session_id = None
