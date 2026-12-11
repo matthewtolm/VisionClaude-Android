@@ -88,9 +88,9 @@ for relative in ("stream/StreamUiState.kt", "ui/StreamScreen.kt", "stream/Stream
                 deviceSession = session
                 session.start()
                 val ready = withTimeout(20000) {
-                    session.state.first { it == DeviceSessionState.ACTIVE || it == DeviceSessionState.STOPPED }
+                    session.state.first { it == DeviceSessionState.STARTED || it == DeviceSessionState.STOPPED }
                 }
-                check(ready == DeviceSessionState.ACTIVE)
+                check(ready == DeviceSessionState.STARTED)
                 val camera = session.addCamera(StreamConfiguration(
                     videoQuality = VideoQuality.HIGH, frameRate = 24, compressVideo = false
                 )).getOrNull() ?: error("Unable to add camera")
