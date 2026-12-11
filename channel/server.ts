@@ -24,6 +24,9 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
   entry.reply = args.text
   return { content: [{ type: 'text', text: 'Reply queued' }] }
 })
+let initialized = false
+mcp.oninitialized = () => { initialized = true }
+mcp.onclose = () => { initialized = false; pending.clear() }
 await mcp.connect(new StdioServerTransport())
 Bun.serve({
   hostname: '127.0.0.1', port, maxRequestBodySize: 32768,
@@ -34,13 +37,14 @@ Bun.serve({
       return new Response(null, { status: 401 })
     for (const [id, item] of pending) if (item.expires <= Date.now()) pending.delete(id)
     const path = new URL(req.url).pathname
-    if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1 }, { headers: { 'Cache-Control': 'no-store' } })
+    if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1, mcp_initialized: initialized }, { headers: { 'Cache-Control': 'no-store' } })
     if (path === '/message' && req.method === 'POST') {
-      if (pending.size >= 8) return new Response(null, { status: 429 })
+      if (!initialized) return new Response(null, { status: 503 })
       let body: any
       try { body = await req.json() } catch { return new Response(null, { status: 400 }) }
       if (typeof body?.text !== 'string' || !body.text.trim() || body.text.length > 8000)
         return new Response(null, { status: 422 })
+      if (pending.size >= 8) return new Response(null, { status: 429 })
       const id = crypto.randomUUID()
       pending.set(id, { expires: Date.now() + 300000 })
       try {
