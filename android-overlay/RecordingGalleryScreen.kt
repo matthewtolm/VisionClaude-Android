@@ -28,6 +28,7 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
     var next by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var playing by remember { mutableStateOf<java.util.UUID?>(null) }
     fun load(offset: Int) {
         if (busy || client == null) return
         busy = true
@@ -43,6 +44,11 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
         }
     }
     LaunchedEffect(client) { load(0) }
+    val playingId = playing
+    if (playingId != null && profile != null && token != null) {
+        RecordingPlaybackDialog(profile, token, playingId) { playing = null }
+        return
+    }
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
         title = { Text("Remote recordings") },
@@ -78,6 +84,7 @@ fun RecordingGalleryDialog(onClose: () -> Unit) {
                         }
                         row.segments.forEachIndexed { index, segment ->
                             Text("Segment " + (index + 1) + " · " + (segment.bytes / 1048576) + " MiB")
+                            TextButton(enabled = !busy && profile != null && token != null && row.status != "recording", onClick = { playing = segment.id }) { Text("Play segment") }
                             TextButton(enabled = !busy && profile != null && token != null && row.status != "recording", onClick = {
                                 if (profile != null && token != null) {
                                     busy = true
