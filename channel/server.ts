@@ -1,7 +1,10 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { timingSafeEqual } from 'node:crypto'
+import { timingSafeEqual, createHash } from 'node:crypto'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { realpathSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 
 const token = process.env.VISIONCLAUDE_CHANNEL_TOKEN ?? ''
 if (token.length < 32) throw new Error('Channel token must contain at least 32 characters')
@@ -42,6 +45,30 @@ Bun.serve({
     for (const [id, item] of pending) if (item.expires <= Date.now()) pending.delete(id)
     const path = new URL(req.url).pathname
     if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1, mcp_initialized: initialized }, { headers: { 'Cache-Control': 'no-store' } })
+    if (path === '/sessions' && req.method === 'GET') {
+      const workspace = process.env.VISIONCLAUDE_WORKSPACE
+      if (!workspace) return new Response(null, { status: 503 })
+      try {
+        const key = createHash('sha256').update(realpathSync(workspace)).digest('hex')
+        const root = join(homedir(), '.visionclaude')
+        const directory = join(root, key)
+        for (const dir of [root, directory]) {
+          const stat = lstatSync(dir)
+          if (!stat.isDirectory() || (stat.mode & 0o077) !== 0) return new Response(null, { status: 503 })
+        }
+        const names: string[] = []
+        for (const file of readdirSync(directory).sort()) {
+          if (!/^[A-Za-z0-9_-]{1,64}\\.id$/.test(file)) continue
+          const target = join(directory, file)
+          const stat = lstatSync(target)
+          if (!stat.isFile() || stat.size > 64) continue
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(readFileSync(target, 'utf8').trim())) continue
+          names.push(file.slice(0, -3))
+          if (names.length > 1000) return new Response(null, { status: 503 })
+        }
+        return Response.json({ sessions: names }, { headers: { 'Cache-Control': 'no-store' } })
+      } catch { return new Response(null, { status: 503 }) }
+    }
     if (path === '/message' && req.method === 'POST') {
       if (!initialized) return new Response(null, { status: 503 })
       let body: any
