@@ -65,3 +65,68 @@ for name in ("MockDeviceKitUiState.kt", "MockDeviceKitViewModel.kt"):
             ?: error("Mock glasses pairing failed")""")
         source = source.replace(".getCameraKit()", ".services.camera")
     path.write_text(source)
+
+# SDK 1.1.1 camera lifecycle: retain A11yGlass frame consumers and UI.
+base = wearables.parent
+for relative in ("stream/StreamUiState.kt", "ui/StreamScreen.kt", "stream/StreamViewModel.kt"):
+    path = base / relative
+    source = path.read_text().replace("StreamSessionState", "StreamState")
+    if relative.endswith("StreamViewModel.kt"):
+        source = source.replace("import com.meta.wearable.dat.camera.StreamSession", "import com.meta.wearable.dat.camera.Stream\nimport com.meta.wearable.dat.camera.Camera\nimport com.meta.wearable.dat.core.session.DeviceSession\nimport com.meta.wearable.dat.core.session.DeviceSessionState\nimport kotlinx.coroutines.flow.first\nimport kotlinx.coroutines.withTimeout")
+        source = source.replace("import com.meta.wearable.dat.camera.startStreamSession", "import com.meta.wearable.dat.camera.addCamera")
+        source = source.replace("private var streamSession: StreamSession? = null", """private var streamSession: Stream? = null
+    private var deviceSession: DeviceSession? = null
+    private var cameraCapability: Camera? = null
+    private var sessionStartJob: Job? = null""")
+        start = source.index("        val streamSession =\n", source.index("    fun startStream()"))
+        end = source.index("    fun stopStream()", start)
+        source = source[:start] + """        if (sessionStartJob?.isActive == true || deviceSession != null) return
+        sessionStartJob = viewModelScope.launch {
+            try {
+                val session = Wearables.createSession(deviceSelector).getOrNull()
+                    ?: error("Unable to create glasses session")
+                deviceSession = session
+                session.start()
+                val ready = withTimeout(20000) {
+                    session.state.first { it == DeviceSessionState.ACTIVE || it == DeviceSessionState.STOPPED }
+                }
+                check(ready == DeviceSessionState.ACTIVE)
+                val camera = session.addCamera(StreamConfiguration(
+                    videoQuality = VideoQuality.HIGH, frameRate = 24, compressVideo = false
+                )).getOrNull() ?: error("Unable to add camera")
+                cameraCapability = camera
+                val stream = camera.stream
+                streamSession = stream
+                videoJob = viewModelScope.launch {
+                    stream.videoStream.collect { handleVideoFrame(it) }
+                }
+                stateJob = viewModelScope.launch {
+                    var active = false
+                    stream.state.collect { current ->
+                        _uiState.update { it.copy(streamSessionState = current) }
+                        if (current != StreamState.STOPPED && current != StreamState.CLOSED) active = true
+                        else if (active) {
+                            stopStream()
+                            wearablesViewModel.navigateToDeviceSelection()
+                        }
+                    }
+                }
+                check(stream.start().isSuccess) { "Unable to start camera stream" }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                wearablesViewModel.setRecentError(e.message ?: "Camera session failed")
+                stopStream()
+                wearablesViewModel.navigateToDeviceSelection()
+            }
+        }
+    }
+
+""" + source[end:]
+        source = source.replace("        streamSession?.close()", """        sessionStartJob?.cancel()
+        sessionStartJob = null
+        cameraCapability?.close()
+        cameraCapability = null
+        deviceSession?.stop()
+        deviceSession = null""")
+    path.write_text(source)
