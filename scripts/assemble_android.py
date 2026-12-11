@@ -168,8 +168,9 @@ source = source.replace(anchor, """    private val remoteCapture by lazy {
 
 """ + anchor)
 for anchor, addition in [
-    ("    fun stopStream() {", "        remoteCapture.stop()"),
-    ("    override fun onCleared() {", "        remoteCapture.stop()"),
+    ("    fun startStream() {", "        remoteCapture.cameraStarted()"),
+    ("    fun stopStream() {", "        remoteCapture.cameraStopped()"),
+    ("    override fun onCleared() {", "        remoteCapture.cameraStopped()"),
     ("        val bitmap = BitmapFactory.decodeByteArray(out, 0, out.size)", "        remoteCapture.frame(out, videoFrame.width, videoFrame.height)")
 ]:
     assert anchor in source
