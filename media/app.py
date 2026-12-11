@@ -69,3 +69,11 @@ def retrieve_video(identifier: uuid.UUID):
     if not target.is_file():
         raise HTTPException(404, "Video not found")
     return FileResponse(target, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/recordings/{identifier}", dependencies=[Depends(auth)])
+def retrieve_recording(identifier: uuid.UUID):
+    target = ROOT / "videos" / (str(identifier) + ".session.json")
+    if not target.is_file():
+        raise HTTPException(404, "Recording not found")
+    return FileResponse(target, media_type="application/json", headers={"Cache-Control": "no-store"})
