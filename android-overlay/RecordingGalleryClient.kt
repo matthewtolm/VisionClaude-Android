@@ -87,4 +87,17 @@ class RecordingGalleryClient(profile: ServerProfile, private val token: String) 
                 " (" + gib("merged_bytes") + " GiB)"
         }
     }
+
+    suspend fun cleanupMerged(): Int = withContext(Dispatchers.IO) {
+        val url = origin.newBuilder().addPathSegment("storage").addPathSegment("cleanup-merged")
+            .addQueryParameter("confirm", "true").build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer " + token)
+            .post(ByteArray(0).toRequestBody()).build()
+        client.newBuilder().retryOnConnectionFailure(false).build().newCall(request).execute().use { response ->
+            check(response.isSuccessful)
+            val bytes = response.peekBody(8193).bytes()
+            check(bytes.size <= 8192)
+            JSONObject(bytes.toString(Charsets.UTF_8)).getInt("removed")
+        }
+    }
 }
