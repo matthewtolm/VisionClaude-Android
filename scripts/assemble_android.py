@@ -154,3 +154,51 @@ source = source.replace(anchor, """      if (!uiState.isStreaming) {
 
 """ + anchor)
 scaffold.write_text(source)
+
+vm = base / "stream/StreamViewModel.kt"
+source = vm.read_text()
+anchor = "    fun startStream() {"
+assert anchor in source
+source = source.replace(anchor, """    private val remoteCapture by lazy {
+        com.meta.wearable.dat.externalsampleapps.cameraaccess.network.RemoteVideoCapture(getApplication(), viewModelScope)
+    }
+    val remoteCaptureStatus get() = remoteCapture.status
+    fun startRemoteCapture() = remoteCapture.start()
+    fun finishRemoteCapture() = remoteCapture.finish()
+
+""" + anchor)
+for anchor, addition in [
+    ("    fun stopStream() {", "        remoteCapture.stop()"),
+    ("    override fun onCleared() {", "        remoteCapture.stop()"),
+    ("        val bitmap = BitmapFactory.decodeByteArray(out, 0, out.size)", "        remoteCapture.frame(out, videoFrame.width, videoFrame.height)")
+]:
+    assert anchor in source
+    source = source.replace(anchor, anchor + "\n" + addition, 1)
+vm.write_text(source)
+
+screen = base / "ui/StreamScreen.kt"
+source = screen.read_text()
+anchor = "    StreamScreenContent("
+assert anchor in source
+source = source.replace(anchor, """    val remoteStatus by streamViewModel.remoteCaptureStatus.collectAsStateWithLifecycle()
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    StreamScreenContent(""", 1)
+anchor = "        modifier = modifier\n    )\n}"
+assert anchor in source
+source = source.replace(anchor, """        modifier = modifier
+    )
+    androidx.compose.foundation.layout.Column(
+        Modifier.align(Alignment.CenterStart).padding(8.dp)
+            .background(Color.Black.copy(alpha = 0.75f))
+    ) {
+        androidx.compose.material3.Text(remoteStatus, color = Color.White)
+        androidx.compose.material3.TextButton(onClick = { streamViewModel.startRemoteCapture() }) {
+            androidx.compose.material3.Text("Remote record")
+        }
+        androidx.compose.material3.TextButton(onClick = { streamViewModel.finishRemoteCapture() }) {
+            androidx.compose.material3.Text("Stop remote")
+        }
+    }
+    }
+}""", 1)
+screen.write_text(source)
