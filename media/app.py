@@ -62,3 +62,10 @@ def retrieve(identifier: uuid.UUID):
 
 from transport import router as media_router
 app.include_router(media_router)
+
+@app.get("/videos/{identifier}", dependencies=[Depends(auth)])
+def retrieve_video(identifier: uuid.UUID):
+    target = ROOT / "videos" / (str(identifier) + ".mp4")
+    if not target.is_file():
+        raise HTTPException(404, "Video not found")
+    return FileResponse(target, media_type="video/mp4", headers={"Cache-Control": "no-store"})
