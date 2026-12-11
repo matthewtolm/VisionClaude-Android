@@ -140,10 +140,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material3.TextButton
 import com.meta.wearable.dat.externalsampleapps.cameraaccess.RemoteServersDialog
 import com.meta.wearable.dat.externalsampleapps.cameraaccess.RecordingGalleryDialog
-import com.meta.wearable.dat.externalsampleapps.cameraaccess.ClaudeSetupDialog""")
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.ClaudeSetupDialog
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.ClaudeChatDialog""")
 anchor = "  val snackbarHostState = remember { SnackbarHostState() }"
 assert anchor in source
-source = source.replace(anchor, anchor + "\n  var showRemoteServers by remember { mutableStateOf(false) }\n  var showRecordingGallery by remember { mutableStateOf(false) }\n  var showClaudeSetup by remember { mutableStateOf(false) }")
+source = source.replace(anchor, anchor + "\n  var showRemoteServers by remember { mutableStateOf(false) }\n  var showRecordingGallery by remember { mutableStateOf(false) }\n  var showClaudeSetup by remember { mutableStateOf(false) }\n  var showClaudeChat by remember { mutableStateOf(false) }")
 anchor = "      SnackbarHost("
 assert anchor in source
 source = source.replace(anchor, """      if (!uiState.isStreaming) {
@@ -152,6 +153,8 @@ source = source.replace(anchor, """      if (!uiState.isStreaming) {
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 8.dp)
         ) { Text("Remote servers") }
         TextButton(onClick = { showRecordingGallery = true },\n            modifier = Modifier.align(Alignment.TopEnd).padding(top = 96.dp, end = 8.dp)\n        ) { Text("Recordings") }\n        if (showRecordingGallery) RecordingGalleryDialog(onClose = { showRecordingGallery = false })\n        TextButton(onClick = { showClaudeSetup = true }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 144.dp, end = 8.dp)) { Text("Claude Code") }
+        TextButton(onClick = { showClaudeChat = true }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 192.dp, end = 8.dp)) { Text("Ask Claude") }
+        if (showClaudeChat) ClaudeChatDialog(onClose = { showClaudeChat = false })
         if (showClaudeSetup) ClaudeSetupDialog(onClose = { showClaudeSetup = false })
         if (showRemoteServers) RemoteServersDialog(onClose = { showRemoteServers = false })
       }
