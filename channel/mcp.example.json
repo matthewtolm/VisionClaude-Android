@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "visionclaude-android": {
+      "type": "stdio",
+      "command": "bun",
+      "args": [
+        "/absolute/path/to/VisionClaude-Android/channel/server.ts"
+      ]
+    }
+  }
+}
