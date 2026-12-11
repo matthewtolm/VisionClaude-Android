@@ -20,10 +20,12 @@ jobs:
           java-version: '17'
       - uses: actions/checkout@v5
         with:
-          repository: Znasif/a11yglass
-          ref: 0d323e2f8fe1d39e40c612b14dc8cda2f4251b33
+          repository: meta/meta-wearables-dat-android
+          ref: ac96bd402621789c2b88ee5e3d504a96c76cbf9a
           path: upstream
           persist-credentials: false
+      - name: Install Android SDK 36
+        run: sdkmanager 'platforms;android-36'
       - run: python3 scripts/assemble_android.py upstream
       - name: Compile Android overlay
         working-directory: upstream/samples/CameraAccess
