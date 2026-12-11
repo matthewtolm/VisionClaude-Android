@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 import java.util.UUID
@@ -38,6 +39,21 @@ class RecordingGalleryClient(profile: ServerProfile, private val token: String) 
                     })
             }
             GalleryPage(recordings, if (json.isNull("next_offset")) null else json.getInt("next_offset"))
+        }
+    }
+
+    suspend fun merge(id: UUID): UUID = withContext(Dispatchers.IO) {
+        val url = origin.newBuilder().addPathSegment("recordings")
+            .addPathSegment(id.toString()).addPathSegment("merge").build()
+        val request = Request.Builder().url(url).header("Authorization", "Bearer " + token)
+            .post(ByteArray(0).toRequestBody()).build()
+        val mergeClient = client.newBuilder().callTimeout(40, TimeUnit.MINUTES)
+            .readTimeout(40, TimeUnit.MINUTES).retryOnConnectionFailure(false).build()
+        mergeClient.newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "Merge failed (HTTP " + response.code + ")" }
+            val bytes = response.peekBody(8193).bytes()
+            check(bytes.size <= 8192)
+            UUID.fromString(JSONObject(bytes.toString(Charsets.UTF_8)).getString("id"))
         }
     }
 }
