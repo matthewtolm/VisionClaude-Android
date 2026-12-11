@@ -59,3 +59,6 @@ def retrieve(identifier: uuid.UUID):
     if not target.is_file():
         raise HTTPException(404, "Photo not found")
     return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+from transport import router as media_router
+app.include_router(media_router)
