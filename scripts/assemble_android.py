@@ -191,7 +191,7 @@ screen = base / "ui/StreamScreen.kt"
 source = screen.read_text()
 anchor = "    StreamScreenContent("
 assert anchor in source
-source = source.replace(anchor, """    var visualQuestion by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<ByteArray?>(null) }
+source = source.replace(anchor, """    val visualQuestion = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<ByteArray?>(null) }
     val remoteStatus by streamViewModel.remoteCaptureStatus.collectAsStateWithLifecycle()
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     StreamScreenContent(""", 1)
@@ -204,11 +204,11 @@ source = source.replace(anchor, """        modifier = modifier
             .background(Color.Black.copy(alpha = 0.75f))
     ) {
         androidx.compose.material3.Text(remoteStatus, color = Color.White)
-        androidx.compose.material3.TextButton(onClick = { visualQuestion = streamViewModel.currentClaudeFrame() }) {
+        androidx.compose.material3.TextButton(onClick = { visualQuestion.value = streamViewModel.currentClaudeFrame() }) {
             androidx.compose.material3.Text("Ask Claude about view")
         }
-        visualQuestion?.let { frame ->
-            com.meta.wearable.dat.externalsampleapps.cameraaccess.ClaudeChatDialog(image = frame, onClose = { visualQuestion = null })
+        visualQuestion.value?.let { frame ->
+            com.meta.wearable.dat.externalsampleapps.cameraaccess.ClaudeChatDialog(image = frame, onClose = { visualQuestion.value = null })
         }
         androidx.compose.material3.TextButton(onClick = { streamViewModel.startRemoteCapture() }) {
             androidx.compose.material3.Text("Remote record")
