@@ -70,6 +70,15 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
         connection?.sendTimestampedFrame(timestamp, jpeg)
     }
 
+    fun finish() {
+        if (!recording) { stop(); return }
+        requested = false
+        recording = false
+        mutableStatus.value = "Finalizing remote recording"
+        if (connection?.stopRecording() != true) { stop(); return }
+        scope.launch { delay(15000); if (!requested && connection != null) stop() }
+    }
+
     fun stop() {
         requested = false
         recording = false
@@ -77,7 +86,6 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
         watcher = null
         val old = connection
         connection = null
-        old?.stopRecording()
         old?.stop()
         mutableStatus.value = "Remote recording off"
     }
