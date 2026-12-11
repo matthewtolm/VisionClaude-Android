@@ -31,6 +31,8 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
   entry.reply = args.text
   return { content: [{ type: 'text', text: 'Reply queued' }] }
 })
+const configuredName = process.env.VISIONCLAUDE_ACTIVE_SESSION ?? ''
+const activeName = /^[A-Za-z0-9_-]{1,64}$/.test(configuredName) ? configuredName : null
 let initialized = false
 mcp.oninitialized = () => { initialized = true }
 mcp.onclose = () => { initialized = false; pending.clear() }
@@ -44,7 +46,7 @@ Bun.serve({
       return new Response(null, { status: 401 })
     for (const [id, item] of pending) if (item.expires <= Date.now()) pending.delete(id)
     const path = new URL(req.url).pathname
-    if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1, mcp_initialized: initialized }, { headers: { 'Cache-Control': 'no-store' } })
+    if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1, mcp_initialized: initialized, active_session: initialized ? activeName : null }, { headers: { 'Cache-Control': 'no-store' } })
     if (path === '/sessions' && req.method === 'GET') {
       const workspace = process.env.VISIONCLAUDE_WORKSPACE
       if (!workspace) return new Response(null, { status: 503 })
