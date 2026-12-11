@@ -15,7 +15,8 @@ class SupervisorTests(unittest.TestCase):
         self.process = Mock()
         self.process.poll.return_value = None
         self.spawn = Mock(return_value=self.process)
-        self.supervisor = SessionSupervisor(self.workspace, self.config, spawn=self.spawn)
+        self.probe = Mock(return_value=None)
+        self.supervisor = SessionSupervisor(self.workspace, self.config, spawn=self.spawn, probe=self.probe)
 
     def test_start_and_no_overlap(self):
         self.assertEqual(self.supervisor.start("new", "repair")["state"], "starting")
@@ -48,3 +49,17 @@ class SupervisorTests(unittest.TestCase):
         with self.assertRaises(OSError):
             self.supervisor.start("new", "repair")
         self.assertEqual(self.supervisor.status()["state"], "failed")
+
+    def test_readiness_and_disconnect(self):
+        self.supervisor.start("new", "repair")
+        self.assertEqual(self.supervisor.status()["state"], "starting")
+        health = {"service": "visionclaude-channel", "version": 1,
+                  "mcp_initialized": True, "active_session": "repair"}
+        self.probe.return_value = health
+        self.assertEqual(self.supervisor.status()["state"], "ready")
+        self.probe.return_value = dict(health, active_session="other")
+        self.assertEqual(self.supervisor.status()["state"], "starting")
+        self.probe.return_value = dict(health, mcp_initialized=False)
+        self.assertEqual(self.supervisor.status()["state"], "starting")
+        self.probe.return_value = None
+        self.assertEqual(self.supervisor.status()["state"], "starting")
