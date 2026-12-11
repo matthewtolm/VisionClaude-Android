@@ -140,3 +140,9 @@ def merge_recording(identifier: uuid.UUID):
         return {"id": output_id, "segments": len(ids)}
     finally:
         merge_lock.release()
+
+
+@app.get("/capabilities", dependencies=[Depends(auth)])
+def capabilities():
+    return {"service": "visionclaude-media", "api_version": 1,
+            "recording_versions": [1, 2], "audio": True}
