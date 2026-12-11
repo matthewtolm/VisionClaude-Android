@@ -1,0 +1,68 @@
+package com.meta.wearable.dat.externalsampleapps.cameraaccess
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.network.ServerProfiles
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.network.ServerCredentials
+
+@Composable
+fun RemoteServersDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val profiles = remember { ServerProfiles(context) }
+    val credentials = remember { ServerCredentials(context) }
+    var entries by remember { mutableStateOf(profiles.list()) }
+    var selected by remember { mutableStateOf(profiles.selected()?.id) }
+    var name by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    fun refresh() {
+        entries = profiles.list()
+        selected = profiles.selected()?.id
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Remote servers") },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                entries.forEach { profile ->
+                    Text(profile.name, style = MaterialTheme.typography.titleMedium)
+                    Text(profile.baseUrl)
+                    Row {
+                        TextButton(onClick = { profiles.select(profile.id); refresh() }, enabled = selected != profile.id) {
+                            Text(if (selected == profile.id) "Selected" else "Select")
+                        }
+                        TextButton(onClick = {
+                            try { credentials.remove(profile.id); profiles.remove(profile.id); refresh(); error = "" }
+                            catch (e: Exception) { error = "Could not remove server" }
+                        }) { Text("Remove") }
+                    }
+                    HorizontalDivider()
+                }
+                Text("Add server")
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(address, { address = it }, label = { Text("HTTPS server URL") }, singleLine = true)
+                OutlinedTextField(token, { token = it }, label = { Text("Access token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Button(onClick = {
+                    try {
+                        require(token.length in 32..4096 && token.none { it.isWhitespace() || it.isISOControl() })
+                        val profile = profiles.add(name, address)
+                        try { credentials.save(profile.id, token) }
+                        catch (e: Exception) { profiles.remove(profile.id); throw e }
+                        name = ""; address = ""; token = ""; error = ""; refresh()
+                    } catch (e: Exception) { error = "Use a valid HTTPS root URL, name and access token of at least 32 characters." }
+                }) { Text("Add server") }
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                Text("Server selection is saved locally. Media connection is not yet enabled.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Done") } }
+    )
+}
