@@ -1,0 +1,5 @@
+# Automatic recording
+
+Default off; persist the user's toggle across launches. Add AutoRecordingToggle to settings, backed by RecordingSettings.autoRecord. Collect the preference and actual SDK stream state in the view model. Use shouldRecord to derive desired recording state. A serialized recorder controller must start only when the camera is active, stop on disconnect, camera stop, or disabling auto mode (unless manual recording remains active), and finalize files. Manual stop while auto mode is on should suppress auto recording until the next camera session or explicit re-enable. Show REC only after recorder acknowledges start. Report failures and never silently restart after a failure. Do not automatically start the camera, microphone, or public livestream. Audio requires separate explicit permission and setting. Honor device recording indicators.
+
+This overlay implements preference storage, Compose toggle and basic policy only. The recording engine, suppression state, view-model wiring and compilation remain pending.
