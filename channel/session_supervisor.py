@@ -1,18 +1,43 @@
 """Local operator-only lifecycle foundation. No remote control or forced termination."""
 import re
+import json
+import os
+import urllib.request
 import subprocess
 import sys
 import threading
 from pathlib import Path
 
 
+def channel_health():
+    token = os.environ.get("VISIONCLAUDE_CHANNEL_TOKEN", "")
+    if len(token) < 32:
+        return None
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    request = urllib.request.Request("http://127.0.0.1:18790/health",
+                                     headers={"Authorization": "Bearer " + token})
+    try:
+        with opener.open(request, timeout=2) as response:
+            raw = response.read(8193)
+            if len(raw) > 8192:
+                return None
+            data = json.loads(raw)
+            return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 class SessionSupervisor:
-    def __init__(self, workspace, config, *, spawn=subprocess.Popen):
+    def __init__(self, workspace, config, *, spawn=subprocess.Popen, probe=channel_health):
         self.workspace = Path(workspace).resolve(strict=True)
         self.config = Path(config).resolve(strict=True)
         if not self.workspace.is_dir() or not self.config.is_file():
             raise ValueError("Invalid workspace or config")
         self._spawn = spawn
+        self._probe = probe
         self._lock = threading.Lock()
         self._process = None
         self._name = None
@@ -31,6 +56,16 @@ class SessionSupervisor:
     def status(self):
         with self._lock:
             self._refresh()
+            if self._process is not None:
+                health = self._probe()
+                self._refresh()
+                if self._process is not None:
+                    ready = (isinstance(health, dict)
+                             and health.get("service") == "visionclaude-channel"
+                             and health.get("version") == 1
+                             and health.get("mcp_initialized") is True
+                             and health.get("active_session") == self._name)
+                    self._state = "ready" if ready else "starting"
             return {"state": self._state, "name": self._name,
                     "exit_code": self._exit_code}
 
