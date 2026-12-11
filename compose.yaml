@@ -1,0 +1,12 @@
+services:
+  media:
+    build: ./media
+    environment:
+      MEDIA_TOKEN: ${MEDIA_TOKEN:?Set a random token in .env}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - media-data:/data
+    restart: unless-stopped
+volumes:
+  media-data:
