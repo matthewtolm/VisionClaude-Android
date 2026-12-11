@@ -19,6 +19,8 @@ fun RemoteServersDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     val profiles = remember { ServerProfiles(context) }
     val credentials = remember { ServerCredentials(context) }
+    val recordingSettings = remember { com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.RecordingSettings(context) }
+    val autoRecord by recordingSettings.autoRecord.collectAsState()
     var entries by remember { mutableStateOf(profiles.list()) }
     var selected by remember { mutableStateOf(profiles.selected()?.id) }
     var name by remember { mutableStateOf("") }
@@ -68,6 +70,8 @@ fun RemoteServersDialog(onClose: () -> Unit) {
                     }
                 }) { Text(if (testing) "Testing..." else "Test selected server") }
                 if (testResult.isNotEmpty()) Text(testResult)
+                com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.AutoRecordingToggle(autoRecord, recordingSettings::setAutoRecord)
+                Text("When enabled, camera sessions send video to the selected remote server.")
                 Text("Add server")
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(address, { address = it }, label = { Text("HTTPS server URL") }, singleLine = true)
