@@ -43,3 +43,11 @@ class RecordingWorkflow(unittest.TestCase):
                         response = client.get(url,headers=headers)
                         self.assertEqual(response.status_code,200)
                         self.assertIn(b"ftyp",response.content[:32])
+
+                    merge_url = manifest_url + "/merge"
+                    self.assertEqual(client.post(merge_url).status_code, 401)
+                    merged = client.post(merge_url, headers=headers)
+                    self.assertEqual(merged.status_code, 200)
+                    output = client.get("/videos/" + merged.json()["id"], headers=headers)
+                    self.assertEqual(output.status_code, 200)
+                    self.assertIn(b"ftyp", output.content[:32])
