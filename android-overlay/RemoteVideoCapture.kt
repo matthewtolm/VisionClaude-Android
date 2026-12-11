@@ -10,12 +10,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Main-thread owned. Never automatically resumes a recording after disconnect. */
-class RemoteVideoCapture(private val context: Context, private val scope: CoroutineScope) {
+class RemoteVideoCapture(private val context: Context, private val scope: CoroutineScope,
+    private val audioManager: com.meta.wearable.dat.externalsampleapps.cameraaccess.audio.AudioStreamManager,
+    private val microphoneBusy: () -> Boolean) {
     private val mutableStatus = MutableStateFlow("Remote recording off")
     val status = mutableStatus.asStateFlow()
     private var connection: MediaConnectionController? = null
     private var watcher: Job? = null
     private var requested = false
+    private var audioEnabled = false
+    private var ownsMic = false
+    private var audioSamples = 0L
+    private var audioOffsetUs = 0L
+    private var audioWatch: Job? = null
+    val microphoneReserved get() = audioEnabled && connection != null
     private var recording = false
     private var origin = 0L
     private var lastFrame = -100000L
@@ -59,6 +67,11 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
         if (profile == null) { mutableStatus.value = "Select a remote server first"; return }
         val token = runCatching { ServerCredentials(context).load(profile.id) }.getOrNull()
         if (token == null) { mutableStatus.value = "Server credentials unavailable"; return }
+        audioEnabled = com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.RecordingAudioSettings(context).enabled()
+        if (audioEnabled && (microphoneBusy() || audioManager.isRecording.value || !audioManager.hasRecordingPermission())) {
+            mutableStatus.value = "Audio unavailable: disable existing mic mode or grant permission"
+            return
+        }
         requested = true
         val controller = MediaConnectionController(scope, profile.baseUrl, token) { event ->
             when (event.optString("type")) {
@@ -68,6 +81,7 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
                         lastFrame = -100000L
                         recording = true
                         mutableStatus.value = "Remote recording active"
+                        if (audioEnabled) startAudio()
                     }
                 }
                 "record.stopped" -> {
@@ -85,7 +99,7 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
                 when (state) {
                     MediaConnectionController.State.READY -> if (!started && requested) {
                         started = true
-                        if (!controller.startTimestampedRecording()) stop()
+                        if (!controller.startTimestampedRecording(audio = audioEnabled)) stop()
                         else mutableStatus.value = "Starting remote recording"
                     }
                     MediaConnectionController.State.RETRYING, MediaConnectionController.State.BLOCKED -> {
@@ -95,6 +109,50 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
                     else -> Unit
                 }
             }
+        }
+    }
+
+    private fun startAudio() {
+        val owner = connection ?: return
+        audioSamples = 0
+        audioOffsetUs = (SystemClock.elapsedRealtimeNanos() - origin) / 1000
+        ownsMic = audioManager.startRecording { chunk ->
+            scope.launch(Dispatchers.Main.immediate) {
+                if (!recording || !ownsMic || connection !== owner) return@launch
+                if (chunk.size !in 2..48000 || chunk.size % 2 != 0) {
+                    finish()
+                    mutableStatus.value = "Invalid microphone packet"
+                    return@launch
+                }
+                val timestamp = audioOffsetUs + audioSamples * 1000000L / 24000
+                audioSamples += chunk.size / 2
+                if (!owner.sendTimestampedAudio(timestamp, chunk)) {
+                    finish()
+                    mutableStatus.value = "Audio transport interrupted"
+                }
+            }
+        }
+        if (!ownsMic) {
+            finish()
+            mutableStatus.value = "Microphone could not start"
+        } else {
+            audioWatch = scope.launch {
+                audioManager.isRecording.collect { active ->
+                    if (!active && ownsMic) {
+                        finish()
+                        mutableStatus.value = "Microphone interrupted"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun releaseAudio() {
+        audioWatch?.cancel()
+        audioWatch = null
+        if (ownsMic) {
+            ownsMic = false
+            audioManager.stopRecording()
         }
     }
 
@@ -114,6 +172,7 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
         if (!recording) { stop(); return }
         requested = false
         recording = false
+        releaseAudio()
         mutableStatus.value = "Finalizing remote recording"
         if (connection?.stopRecording() != true) { stop(); return }
         val finishing = connection
@@ -123,6 +182,7 @@ class RemoteVideoCapture(private val context: Context, private val scope: Corout
     fun stop() {
         requested = false
         recording = false
+        releaseAudio()
         watcher?.cancel()
         watcher = null
         val old = connection
