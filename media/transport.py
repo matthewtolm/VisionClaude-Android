@@ -56,7 +56,7 @@ async def media_socket(ws: WebSocket):
                     frame = await asyncio.to_thread(validated_frame, payload)
                     previous = len(recorder.segments)
                     result = await asyncio.to_thread(recorder.append, frame)
-                    if result is None and len(recorder.segments) != previous:
+                    if recorder.audio_enabled and result is None and len(recorder.segments) != previous:
                         await ws.send_json({"type": "record.segment", "index": len(recorder.segments)})
                     if result is not None:
                         await ws.send_json({"type": "record.stopped", **result})
