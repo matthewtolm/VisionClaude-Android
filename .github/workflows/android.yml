@@ -1,0 +1,32 @@
+name: Android CI
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android-overlay/**'
+      - 'scripts/assemble_android.py'
+      - '.github/workflows/android.yml'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/checkout@v5
+        with:
+          repository: Znasif/a11yglass
+          ref: 0d323e2f8fe1d39e40c612b14dc8cda2f4251b33
+          path: upstream
+          persist-credentials: false
+      - run: python3 scripts/assemble_android.py upstream
+      - name: Compile Android overlay
+        working-directory: upstream/samples/CameraAccess
+        env:
+          GITHUB_TOKEN: ${{ secrets.META_SDK_PACKAGES_TOKEN || github.token }}
+        run: bash gradlew :app:compileDebugKotlin --no-daemon
