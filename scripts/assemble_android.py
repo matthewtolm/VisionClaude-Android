@@ -169,6 +169,9 @@ assert anchor in source
 source = source.replace(anchor, """    private val remoteCapture by lazy {
         com.meta.wearable.dat.externalsampleapps.cameraaccess.network.RemoteVideoCapture(getApplication(), viewModelScope, audioStreamManager) { _uiState.value.isAudioStreaming || _uiState.value.isVoiceListening }
     }
+    private var claudeFrame: ByteArray? = null
+    private var claudeFrameTime = 0L
+    fun currentClaudeFrame(): ByteArray? = claudeFrame?.takeIf { android.os.SystemClock.elapsedRealtime() - claudeFrameTime <= 2000 }
     val remoteCaptureStatus get() = remoteCapture.status
     fun startRemoteCapture() = remoteCapture.start()
     fun finishRemoteCapture() = remoteCapture.finish()
@@ -176,9 +179,9 @@ source = source.replace(anchor, """    private val remoteCapture by lazy {
 """ + anchor)
 for anchor, addition in [
     ("    fun startStream() {", "        remoteCapture.cameraStarted()"),
-    ("    fun stopStream() {", "        remoteCapture.cameraStopped()"),
+    ("    fun stopStream() {", "        claudeFrame = null\n        remoteCapture.cameraStopped()"),
     ("    override fun onCleared() {", "        remoteCapture.cameraStopped()"),
-    ("        val bitmap = BitmapFactory.decodeByteArray(out, 0, out.size)", "        remoteCapture.frame(out, videoFrame.width, videoFrame.height)")
+    ("        val bitmap = BitmapFactory.decodeByteArray(out, 0, out.size)", "        claudeFrame = out.takeIf { it.size <= 1048576 && videoFrame.width.toLong() * videoFrame.height <= 2100000 }\n        claudeFrameTime = android.os.SystemClock.elapsedRealtime()\n        remoteCapture.frame(out, videoFrame.width, videoFrame.height)")
 ]:
     assert anchor in source
     source = source.replace(anchor, anchor + "\n" + addition, 1)
@@ -188,7 +191,8 @@ screen = base / "ui/StreamScreen.kt"
 source = screen.read_text()
 anchor = "    StreamScreenContent("
 assert anchor in source
-source = source.replace(anchor, """    val remoteStatus by streamViewModel.remoteCaptureStatus.collectAsStateWithLifecycle()
+source = source.replace(anchor, """    var visualQuestion by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<ByteArray?>(null) }
+    val remoteStatus by streamViewModel.remoteCaptureStatus.collectAsStateWithLifecycle()
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     StreamScreenContent(""", 1)
 anchor = "        modifier = modifier\n    )\n}"
@@ -200,6 +204,12 @@ source = source.replace(anchor, """        modifier = modifier
             .background(Color.Black.copy(alpha = 0.75f))
     ) {
         androidx.compose.material3.Text(remoteStatus, color = Color.White)
+        androidx.compose.material3.TextButton(onClick = { visualQuestion = streamViewModel.currentClaudeFrame() }) {
+            androidx.compose.material3.Text("Ask Claude about view")
+        }
+        visualQuestion?.let { frame ->
+            com.meta.wearable.dat.externalsampleapps.cameraaccess.ClaudeChatDialog(image = frame, onClose = { visualQuestion = null })
+        }
         androidx.compose.material3.TextButton(onClick = { streamViewModel.startRemoteCapture() }) {
             androidx.compose.material3.Text("Remote record")
         }
