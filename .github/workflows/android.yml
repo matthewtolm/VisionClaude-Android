@@ -24,8 +24,6 @@ jobs:
           ref: 0d323e2f8fe1d39e40c612b14dc8cda2f4251b33
           path: upstream
           persist-credentials: false
-      - name: Install Android SDK 36
-        run: sdkmanager 'platforms;android-36'
       - run: python3 scripts/assemble_android.py upstream
       - name: Compile Android overlay
         working-directory: upstream/samples/CameraAccess
