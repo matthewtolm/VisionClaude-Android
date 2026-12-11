@@ -1,0 +1,57 @@
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import uuid
+
+LAUNCHER = Path(__file__).with_name("session_launcher.py")
+
+class SessionLauncherTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.workspace = self.root / "workspace"
+        self.workspace.mkdir()
+        self.config = self.root / "mcp.json"
+        self.config.write_text("{}")
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        fake = self.bin / "claude"
+        fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/args"\nexit "${FAKE_EXIT:-0}"\n')
+        fake.chmod(0o700)
+        self.env = dict(os.environ, HOME=str(self.root), PATH=str(self.bin)+os.pathsep+os.environ["PATH"], VISIONCLAUDE_CHANNEL_TOKEN="x"*32)
+
+    def launch(self, mode, name="default", workspace=None, code=0):
+        return subprocess.run([sys.executable, str(LAUNCHER), mode, "--name", name,
+                               "--workspace", str(workspace or self.workspace), "--config", str(self.config)],
+                              env=dict(self.env, FAKE_EXIT=str(code)), capture_output=True, text=True)
+
+    def args(self):
+        return (self.root / "args").read_text().splitlines()
+
+    def test_new_resume(self):
+        self.assertEqual(self.launch("new", "repair").returncode, 0)
+        args = self.args()
+        self.assertEqual(args[0], "--session-id")
+        uuid.UUID(args[1])
+        self.assertEqual(self.launch("resume", "repair").returncode, 0)
+        self.assertEqual(self.args()[:2], ["--resume", args[1]])
+
+    def test_duplicate_and_isolation(self):
+        self.assertEqual(self.launch("new", "repair").returncode, 0)
+        self.assertNotEqual(self.launch("new", "repair").returncode, 0)
+        other = self.root / "other"
+        other.mkdir()
+        self.assertNotEqual(self.launch("resume", "repair", other).returncode, 0)
+        self.assertEqual(self.launch("new", "repair", other).returncode, 0)
+
+    def test_failed_launch_and_invalid_name(self):
+        self.assertEqual(self.launch("new", "failed", code=7).returncode, 7)
+        self.assertNotEqual(self.launch("resume", "failed").returncode, 0)
+        self.assertNotEqual(self.launch("new", "../escape").returncode, 0)
+
+if __name__ == "__main__":
+    unittest.main()
