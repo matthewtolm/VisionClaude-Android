@@ -22,6 +22,9 @@ jobs:
       - name: Run backend tests
         working-directory: media
         run: python -m unittest discover -v
+      - name: Test Claude session launcher
+        working-directory: channel
+        run: python -m unittest discover -v
       - name: Build container
         run: docker build -t visionclaude-ci media
       - name: Smoke test container
