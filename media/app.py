@@ -275,3 +275,53 @@ def cleanup_merged(confirm: bool = False):
         return {"removed": removed, "reclaimed_bytes": reclaimed, "skipped": skipped}
     finally:
         merge_lock.release()
+
+
+@app.delete("/recordings/{identifier}", dependencies=[Depends(auth)])
+def delete_recording(identifier: uuid.UUID, confirm: bool = False):
+    if not confirm:
+        raise HTTPException(422, "Explicit confirmation required")
+    if not merge_lock.acquire(blocking=False):
+        raise HTTPException(409, "Storage operation in progress")
+    try:
+        directory = ROOT / "videos"
+        manifest = directory / (str(identifier) + ".session.json")
+        if not manifest.is_file():
+            raise HTTPException(404, "Recording not found")
+        try:
+            if manifest.is_symlink() or manifest.stat().st_size > 2097152:
+                raise ValueError("Invalid manifest")
+            session = json.loads(manifest.read_text())
+            if session["id"] != str(identifier):
+                raise ValueError("Invalid identifier")
+            if session["status"] not in ("completed", "interrupted", "partial"):
+                raise HTTPException(409, "Recording not finalized")
+            ids = {str(uuid.UUID(s["id"])) for s in session["segments"]}
+            if len(ids) > 1440:
+                raise ValueError("Too many segments")
+            # Fail closed if another manifest references any of these segments.
+            for other in directory.glob("*.session.json"):
+                if other == manifest:
+                    continue
+                if other.is_symlink() or other.stat().st_size > 2097152:
+                    raise ValueError("Invalid neighboring manifest")
+                references = {str(uuid.UUID(s["id"])) for s in json.loads(other.read_text())["segments"]}
+                if ids & references:
+                    raise HTTPException(409, "Shared segment reference")
+            paths = [directory / (sid + ".mp4") for sid in ids]
+            if any(p.is_symlink() for p in paths):
+                raise ValueError("Invalid segment path")
+        except (ValueError, KeyError, TypeError, OSError):
+            raise HTTPException(409, "Unable to validate recording")
+        removed = 0
+        try:
+            for path in paths:
+                if path.is_file():
+                    path.unlink()
+                    removed += 1
+            manifest.unlink()
+        except OSError:
+            raise HTTPException(500, "Deletion incomplete; refresh and retry")
+        return {"removed_segments": removed}
+    finally:
+        merge_lock.release()
