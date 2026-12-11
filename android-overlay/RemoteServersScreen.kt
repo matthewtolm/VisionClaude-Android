@@ -21,6 +21,8 @@ fun RemoteServersDialog(onClose: () -> Unit) {
     val credentials = remember { ServerCredentials(context) }
     val recordingSettings = remember { com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.RecordingSettings(context) }
     val autoRecord by recordingSettings.autoRecord.collectAsState()
+    val audioSettings = remember { com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.RecordingAudioSettings(context) }
+    var recordAudio by remember { mutableStateOf(audioSettings.enabled()) }
     var entries by remember { mutableStateOf(profiles.list()) }
     var selected by remember { mutableStateOf(profiles.selected()?.id) }
     var name by remember { mutableStateOf("") }
@@ -72,6 +74,8 @@ fun RemoteServersDialog(onClose: () -> Unit) {
                 if (testResult.isNotEmpty()) Text(testResult)
                 com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.AutoRecordingToggle(autoRecord, recordingSettings::setAutoRecord)
                 Text("When enabled, camera sessions send video to the selected remote server.")
+                com.meta.wearable.dat.externalsampleapps.cameraaccess.stream.RecordingAudioToggle(recordAudio) { enabled -> audioSettings.setEnabled(enabled); recordAudio = enabled }
+                Text("Audio uses the Android microphone input route; changes apply to the next recording.")
                 Text("Add server")
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                 OutlinedTextField(address, { address = it }, label = { Text("HTTPS server URL") }, singleLine = true)
