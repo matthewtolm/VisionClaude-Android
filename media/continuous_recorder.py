@@ -5,10 +5,12 @@ import shutil
 import time
 import uuid
 from recorder import Recorder
+from audio_mux import SegmentAudio
+import subprocess
 
 class ContinuousRecorder:
     def __init__(self, directory, segment_seconds=600, duration_seconds=None,
-                 reserve_bytes=1024**3, clock=time.monotonic):
+                 reserve_bytes=1024**3, clock=time.monotonic, audio=False):
         if not 1 <= segment_seconds <= 600:
             raise ValueError("Invalid segment duration")
         if duration_seconds is not None and duration_seconds <= 0:
@@ -22,6 +24,33 @@ class ContinuousRecorder:
         self.session_id = None
         self.segments = []
         self.fps = 10
+        self.audio_enabled = audio
+        self.audio = None
+
+    def _open_audio(self):
+        if self.audio_enabled:
+            self.audio = SegmentAudio(self.directory / (str(uuid.uuid4()) + ".pcm"))
+
+    def append_audio(self, pcm, offset_samples):
+        if self.session_id is None or self.audio is None:
+            raise ValueError("Audio not enabled")
+        self.audio.append(pcm, offset_samples)
+
+    def _finish_segment(self):
+        audio, self.audio = self.audio, None
+        try:
+            result = self.recorder.stop()
+            if audio is not None:
+                try:
+                    result["audio"] = audio.mux(self.directory / (result["id"] + ".mp4"))
+                except (OSError, RuntimeError, subprocess.SubprocessError):
+                    result["audio"] = False
+                    result["audio_error"] = True
+            return result
+        finally:
+            if audio is not None:
+                audio.close()
+                audio.path.unlink(missing_ok=True)
 
     def _persist(self, status):
         target = self.directory / (self.session_id + ".session.json")
@@ -46,6 +75,7 @@ class ContinuousRecorder:
         self.session_id = str(uuid.uuid4())
         self.segments = []
         self.started = self.segment_started = self.clock()
+        self._open_audio()
         self._persist("recording")
         return self.session_id
 
@@ -57,9 +87,10 @@ class ContinuousRecorder:
             return self.stop()
         if self.recorder.frames and (now-self.segment_started >= self.segment_seconds or
                                      self.recorder.frames >= min(18000, self.fps*self.segment_seconds)):
-            self.segments.append(self.recorder.stop())
+            self.segments.append(self._finish_segment())
             self._persist("recording")
             self.recorder.start(self.fps)
+            self._open_audio()
             self.segment_started = now
         self.recorder.append(jpeg)
         return None
@@ -70,7 +101,7 @@ class ContinuousRecorder:
         try:
             if self.recorder.process is not None:
                 try:
-                    self.segments.append(self.recorder.stop())
+                    self.segments.append(self._finish_segment())
                 except (RuntimeError, OSError):
                     self._persist("partial")
                     return {"id": self.session_id, "segments": list(self.segments), "partial": True}
