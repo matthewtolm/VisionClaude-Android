@@ -55,3 +55,18 @@ class ClaudeGatewayTests(unittest.TestCase):
         for names in (None, "repair", ["../escape"], [42], ["same", "same"], ["x"] * 1001):
             with patch("app.channel_request", return_value={"sessions": names}):
                 self.assertEqual(self.client.get("/claude/sessions", headers=self.headers).status_code, 502)
+
+    def test_active_session(self):
+        path = "/claude/active-session"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.get(path, headers=self.headers).status_code, 503)
+        base = {"service": "visionclaude-channel", "version": 1}
+        for ready, name, expected in ((True, "repair", 200), (False, None, 200),
+                                      (True, None, 200), (False, "repair", 502),
+                                      (True, "../bad", 502), ("yes", None, 502)):
+            with patch("app.channel_request", return_value=dict(base, mcp_initialized=ready, active_session=name)):
+                response = self.client.get(path, headers=self.headers)
+                self.assertEqual(response.status_code, expected)
+                if expected == 200:
+                    self.assertEqual(response.json(), {"ready": ready, "active_session": name})
+                    self.assertEqual(response.headers["cache-control"], "no-store")
