@@ -146,3 +146,37 @@ def merge_recording(identifier: uuid.UUID):
 def capabilities():
     return {"service": "visionclaude-media", "api_version": 1,
             "recording_versions": [1, 2], "audio": True}
+
+
+@app.get("/recordings", dependencies=[Depends(auth)])
+def list_recordings(limit: int = 50, offset: int = 0):
+    if not 1 <= limit <= 100 or not 0 <= offset <= 100000:
+        raise HTTPException(422, "Invalid pagination")
+    directory = ROOT / "videos"
+    entries = []
+    for path in directory.glob("*.session.json"):
+        try:
+            identifier = str(uuid.UUID(path.name.removesuffix(".session.json")))
+            entries.append((path.stat().st_mtime_ns, identifier, path))
+        except (ValueError, OSError):
+            continue
+    entries.sort(reverse=True)
+    results = []
+    for modified, identifier, path in entries[offset:offset+limit]:
+        try:
+            if path.stat().st_size > 2 * 1024 * 1024:
+                continue
+            session = json.loads(path.read_text())
+            if session["id"] != identifier:
+                continue
+            segments = []
+            for segment in session["segments"][:1440]:
+                sid = str(uuid.UUID(segment["id"]))
+                video = directory / (sid + ".mp4")
+                if video.is_file():
+                    segments.append({"id": sid, "bytes": video.stat().st_size})
+            results.append({"id": identifier, "status": session["status"],
+                            "updated_ms": modified // 1000000, "segments": segments})
+        except (ValueError, OSError, KeyError, TypeError):
+            continue
+    return {"recordings": results, "next_offset": offset + limit if offset + limit < len(entries) else None}
