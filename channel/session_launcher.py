@@ -3,6 +3,7 @@ import argparse
 import fcntl
 import os
 import hashlib
+import json
 import re
 from pathlib import Path
 import subprocess
@@ -10,7 +11,8 @@ import uuid
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("new", "resume"))
+    parser.add_argument("mode", choices=("new", "resume", "list", "recover"))
+    parser.add_argument("--session-id", help="Existing Claude session UUID for manual recovery")
     parser.add_argument("--name", default="default", help="Named conversation (letters, digits, hyphens, underscores)")
     parser.add_argument("--workspace", required=True, type=Path)
     parser.add_argument("--config", required=True, type=Path)
@@ -34,12 +36,34 @@ def main():
     if sessions.is_symlink() or sessions.stat().st_mode & 0o077:
         parser.error("Session directory must be private")
     pointer = sessions / (args.name + ".id")
+    if args.mode == "list":
+        entries = []
+        for item in sorted(sessions.glob("*.id")):
+            if item.is_symlink() or not item.is_file() or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", item.stem):
+                continue
+            try:
+                if item.stat().st_size > 64:
+                    continue
+                identifier = str(uuid.UUID(item.read_text().strip()))
+                entries.append({"name": item.stem, "session_id": identifier})
+            except (ValueError, OSError):
+                continue
+        print(json.dumps(entries))
+        return 0
     with (state / "session.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.error("Another VisionClaude session is running")
-        if args.mode == "new":
+        if args.mode == "recover":
+            if pointer.exists():
+                parser.error("Conversation name already exists")
+            try:
+                identifier = str(uuid.UUID(args.session_id or ""))
+            except ValueError:
+                parser.error("Provide a valid existing session UUID")
+            flag = "--resume"
+        elif args.mode == "new":
             if pointer.exists():
                 parser.error("Conversation name already exists; resume it or choose a new name")
             identifier = str(uuid.uuid4())
@@ -53,7 +77,7 @@ def main():
         print("VisionClaude session:", identifier, flush=True)
         result = subprocess.run(["claude", flag, identifier, "--mcp-config", str(config)],
                                 cwd=workspace, check=False)
-        if args.mode == "new" and result.returncode == 0:
+        if args.mode in ("new", "recover") and result.returncode == 0:
             temporary = sessions / (args.name + ".tmp")
             temporary.write_text(identifier + "\n")
             temporary.replace(pointer)
