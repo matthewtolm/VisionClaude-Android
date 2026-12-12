@@ -33,6 +33,16 @@ class ClaudeChatClient(private val profile: ServerProfile, private val token: St
         }
     }
 
+    suspend fun usageSuspended(): Boolean {
+        val result = request("claude/usage")
+        val suspended = result.get("suspended")
+        check(suspended is Boolean)
+        check(result.get("billing_verified") == false)
+        check(result.has("remaining_percent") && result.isNull("remaining_percent"))
+        check(result.has("reset_at") && result.isNull("reset_at"))
+        return suspended
+    }
+
     suspend fun activeSession(): ClaudeActiveSession {
         val result = request("claude/active-session")
         val ready = result.get("ready")
