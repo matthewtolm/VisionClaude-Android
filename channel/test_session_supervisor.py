@@ -84,3 +84,32 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(supervisor.status()["state"], "draining")
         with self.assertRaises(RuntimeError):
             supervisor.start("resume", "other")
+
+    def test_drain_progress_and_cancel(self):
+        health = {"service": "visionclaude-channel", "version": 1,
+                  "mcp_initialized": True, "active_session": "repair",
+                  "draining": True, "pending_requests": 1,
+                  "retained_replies": 2, "unacknowledged_replies": 1}
+        self.probe.return_value = health
+        def control(action):
+            self.assertEqual(action, "undrain")
+            health["draining"] = False
+            return {"draining": False}
+        supervisor = SessionSupervisor(self.workspace, self.config, spawn=self.spawn,
+                                       probe=self.probe, control=control)
+        supervisor.start("new", "repair")
+        self.assertFalse(supervisor.drain_progress()["outstanding_clear"])
+        health.update(pending_requests=0, unacknowledged_replies=0)
+        self.assertTrue(supervisor.drain_progress()["outstanding_clear"])
+        self.assertFalse(supervisor.drain_progress()["safe_to_terminate"])
+        for invalid in (True, -1, 9, None):
+            health["pending_requests"] = invalid
+            with self.assertRaises(RuntimeError):
+                supervisor.drain_progress()
+        health["pending_requests"] = 0
+        health["unacknowledged_replies"] = 3
+        with self.assertRaises(RuntimeError):
+            supervisor.drain_progress()
+        self.assertEqual(supervisor.cancel_drain()["state"], "ready")
+        with self.assertRaises(RuntimeError):
+            supervisor.drain_progress()
