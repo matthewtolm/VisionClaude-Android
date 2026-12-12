@@ -1,6 +1,8 @@
 package com.meta.wearable.dat.externalsampleapps.cameraaccess
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -22,15 +24,40 @@ fun ClaudeSetupDialog(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf("Not checked") }
     var busy by remember { mutableStateOf(false) }
+    var usage by remember { mutableStateOf("Not checked") }
+    var usageBusy by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onClose, title = { Text("Claude Code setup") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Server: " + (profile?.name ?: "Select a remote server first"))
                 Text("Sign in directly on your personal server using the official Claude Code CLI.")
                 Text("claude auth login")
                 Text("Verify in the server terminal: claude auth status")
                 Text("Claude account: not verified by this app")
                 Text("Channel: " + status)
+                HorizontalDivider()
+                Text("Usage and spending protection", style = MaterialTheme.typography.titleMedium)
+                Text("Additional Claude spending target: \$0 (not verified)")
+                Text("Usage suspension: " + usage)
+                Text("Remaining allowance and reset time: unknown")
+                Text("Disable extra usage and automatic reload in your Claude account.")
+                TextButton(enabled = profile != null && !usageBusy, onClick = {
+                    val selected = profile ?: return@TextButton
+                    usageBusy = true
+                    usage = "Checking..."
+                    scope.launch {
+                        try {
+                            val token = withContext(Dispatchers.IO) {
+                                ServerCredentials(context).load(selected.id) ?: error("Missing token")
+                            }
+                            usage = if (ClaudeChatClient(selected, token).usageSuspended())
+                                "Suspended" else "Not suspended; billing not verified"
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { usage = "Unknown; unable to verify" }
+                        finally { usageBusy = false }
+                    }
+                }) { Text(if (usageBusy) "Checking usage..." else "Check usage protection") }
+                HorizontalDivider()
                 TextButton(enabled = profile != null && !busy, onClick = {
                     val selected = profile ?: return@TextButton
                     busy = true
