@@ -70,3 +70,18 @@ class ClaudeGatewayTests(unittest.TestCase):
                 if expected == 200:
                     self.assertEqual(response.json(), {"ready": ready, "active_session": name})
                     self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_reply_ack(self):
+        identifier = str(uuid.uuid4())
+        path = "/claude/replies/" + identifier + "/ack"
+        self.assertEqual(self.client.post(path).status_code, 401)
+        self.assertEqual(self.client.post(path, headers=self.headers).status_code, 503)
+        with patch("app.channel_request", return_value={"acknowledged": True}) as channel:
+            response = self.client.post(path, headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"acknowledged": True})
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            channel.assert_called_once_with("/ack/" + identifier, "POST", b"{}")
+        for value in (False, None, 1, "true"):
+            with patch("app.channel_request", return_value={"acknowledged": value}):
+                self.assertEqual(self.client.post(path, headers=self.headers).status_code, 502)
