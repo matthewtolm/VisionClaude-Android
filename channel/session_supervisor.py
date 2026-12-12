@@ -116,3 +116,51 @@ class SessionSupervisor:
                 raise RuntimeError("Conversation exited during drain")
             self._state = "draining"
             return {"state": self._state, "name": self._name}
+
+    def _verified_health(self):
+        self._refresh()
+        if self._process is None:
+            raise RuntimeError("No running conversation")
+        health = self._probe()
+        self._refresh()
+        if (self._process is None or not isinstance(health, dict)
+                or health.get("service") != "visionclaude-channel"
+                or health.get("version") != 1
+                or health.get("mcp_initialized") is not True
+                or health.get("active_session") != self._name):
+            raise RuntimeError("Channel identity or readiness unavailable")
+        return health
+
+    def drain_progress(self):
+        with self._lock:
+            health = self._verified_health()
+            if health.get("draining") is not True:
+                raise RuntimeError("Channel is not draining")
+            counts = {}
+            for key in ("pending_requests", "retained_replies", "unacknowledged_replies"):
+                value = health.get(key)
+                if type(value) is not int or not 0 <= value <= 8:
+                    raise RuntimeError("Invalid channel counters")
+                counts[key] = value
+            if (counts["unacknowledged_replies"] > counts["retained_replies"]
+                    or counts["pending_requests"] + counts["retained_replies"] > 8):
+                raise RuntimeError("Inconsistent channel counters")
+            return dict(counts, admission_drained=True,
+                        outstanding_clear=counts["pending_requests"] == 0
+                        and counts["unacknowledged_replies"] == 0,
+                        safe_to_terminate=False)
+
+    def cancel_drain(self):
+        """Local operator only; does not override future billing policy."""
+        with self._lock:
+            health = self._verified_health()
+            if health.get("draining") is not True:
+                raise RuntimeError("Channel is not draining")
+            result = self._control("undrain")
+            if not isinstance(result, dict) or result.get("draining") is not False:
+                raise RuntimeError("Resume not confirmed")
+            health = self._verified_health()
+            if health.get("draining") is not False:
+                raise RuntimeError("Channel resume not verified")
+            self._state = "ready"
+            return {"state": self._state, "name": self._name}
