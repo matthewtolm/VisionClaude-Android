@@ -63,3 +63,24 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(self.supervisor.status()["state"], "starting")
         self.probe.return_value = None
         self.assertEqual(self.supervisor.status()["state"], "starting")
+
+    def test_drain(self):
+        control = Mock(return_value={"draining": True})
+        supervisor = SessionSupervisor(self.workspace, self.config, spawn=self.spawn,
+                                       probe=self.probe, control=control)
+        supervisor.start("new", "repair")
+        self.probe.return_value = {"service": "visionclaude-channel", "version": 1,
+                                   "mcp_initialized": True, "active_session": "other"}
+        with self.assertRaises(RuntimeError):
+            supervisor.drain()
+        control.assert_not_called()
+        self.probe.return_value["active_session"] = "repair"
+        control.return_value = None
+        with self.assertRaises(RuntimeError):
+            supervisor.drain()
+        control.return_value = {"draining": True}
+        self.assertEqual(supervisor.drain()["state"], "draining")
+        self.probe.return_value["draining"] = True
+        self.assertEqual(supervisor.status()["state"], "draining")
+        with self.assertRaises(RuntimeError):
+            supervisor.start("resume", "other")
