@@ -4,3 +4,6 @@ Default to subscription-only authentication and zero additional Claude spending.
 
 ## Roadmap priority
 Mandatory milestone after core Claude session management and before enabling continuous Hey Claude operation. Default additional Claude budget: $0. Require account-side billing safeguards, no paid fallback, quota handling, bounded requests and honest usage reporting before voice rollout. Revalidate before multi-user deployment. Thermal imaging remains the final milestone.
+
+## Launcher enforcement
+Before new, resume or recover launches, the launcher requires VISIONCLAUDE_SUBSCRIPTION_CONFIRMED=1 and rejects known alternate credential/provider environment variables. Set this only after signing into the official CLI with the subscription account and disabling extra usage and automatic reload in provider settings. Listing saved sessions does not invoke Claude and remains available. This is operator attestation, not independent billing verification. Claude settings files, credential helpers, managed settings and other execution paths are not yet audited; production deployment remains blocked pending native authentication and billing validation. Never use this flag as evidence of actual remaining allowance or guaranteed zero charges.
