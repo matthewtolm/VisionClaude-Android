@@ -489,3 +489,17 @@ def claude_reply_ack(identifier: uuid.UUID):
     if result.get("acknowledged") is not True:
         raise HTTPException(502, "Invalid acknowledgement")
     return JSONResponse({"acknowledged": True}, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/claude/usage", dependencies=[Depends(auth)])
+def claude_usage():
+    from fastapi.responses import JSONResponse
+    result = channel_request("/health")
+    if (result.get("service") != "visionclaude-channel"
+            or result.get("version") != 1
+            or type(result.get("usage_suspended")) is not bool):
+        raise HTTPException(502, "Usage protection status unavailable")
+    return JSONResponse({"suspended": result["usage_suspended"],
+                         "billing_verified": False,
+                         "remaining_percent": None, "reset_at": None},
+                        headers={"Cache-Control": "no-store"})
