@@ -480,3 +480,12 @@ def claude_active_session():
         raise HTTPException(502, "Invalid active session")
     return JSONResponse({"ready": ready, "active_session": name},
                         headers={"Cache-Control": "no-store"})
+
+
+@app.post("/claude/replies/{identifier}/ack", dependencies=[Depends(auth)])
+def claude_reply_ack(identifier: uuid.UUID):
+    from fastapi.responses import JSONResponse
+    result = channel_request("/ack/" + str(identifier), "POST", b"{}")
+    if result.get("acknowledged") is not True:
+        raise HTTPException(502, "Invalid acknowledgement")
+    return JSONResponse({"acknowledged": True}, headers={"Cache-Control": "no-store"})
