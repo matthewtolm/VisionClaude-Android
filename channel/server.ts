@@ -34,6 +34,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
 const configuredName = process.env.VISIONCLAUDE_ACTIVE_SESSION ?? ''
 const activeName = /^[A-Za-z0-9_-]{1,64}$/.test(configuredName) ? configuredName : null
 let initialized = false
+let draining = false
 mcp.oninitialized = () => { initialized = true }
 mcp.onclose = () => { initialized = false; pending.clear() }
 await mcp.connect(new StdioServerTransport())
@@ -46,7 +47,15 @@ Bun.serve({
       return new Response(null, { status: 401 })
     for (const [id, item] of pending) if (item.expires <= Date.now()) pending.delete(id)
     const path = new URL(req.url).pathname
-    if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1, mcp_initialized: initialized, active_session: initialized ? activeName : null }, { headers: { 'Cache-Control': 'no-store' } })
+    if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1, mcp_initialized: initialized, active_session: initialized ? activeName : null, draining, pending_requests: [...pending.values()].filter(item => item.reply === undefined).length, retained_replies: [...pending.values()].filter(item => item.reply !== undefined).length }, { headers: { 'Cache-Control': 'no-store' } })
+    if (path === '/drain' && req.method === 'POST') {
+      draining = true
+      return Response.json({ draining: true }, { headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (path === '/undrain' && req.method === 'POST') {
+      draining = false
+      return Response.json({ draining: false }, { headers: { 'Cache-Control': 'no-store' } })
+    }
     if (path === '/sessions' && req.method === 'GET') {
       const workspace = process.env.VISIONCLAUDE_WORKSPACE
       if (!workspace) return new Response(null, { status: 503 })
@@ -72,12 +81,14 @@ Bun.serve({
       } catch { return new Response(null, { status: 503 }) }
     }
     if (path === '/message' && req.method === 'POST') {
-      if (!initialized) return new Response(null, { status: 503 })
+      if (!initialized || draining) return new Response(null, { status: 503 })
       let body: any
       try { body = await req.json() } catch { return new Response(null, { status: 400 }) }
       if (typeof body?.text !== 'string' || !body.text.trim() || body.text.length > 8000)
         return new Response(null, { status: 422 })
       if (body.image !== undefined && (typeof body.image !== 'string' || body.image.length > 1400000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.image) || !body.image.startsWith('/9j/'))) return new Response(null, { status: 422 })
+      // Recheck after asynchronous body parsing so a concurrent drain cannot admit work.
+      if (!initialized || draining) return new Response(null, { status: 503 })
       if (pending.size >= 8) return new Response(null, { status: 429 })
       const id = crypto.randomUUID()
       pending.set(id, { expires: Date.now() + 300000, image: body.image })
