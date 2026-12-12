@@ -6,6 +6,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { realpathSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 
+import { RequestBudget } from './request_budget'
+const budget = new RequestBudget()
+
 const token = process.env.VISIONCLAUDE_CHANNEL_TOKEN ?? ''
 if (token.length < 32) throw new Error('Channel token must contain at least 32 characters')
 const port = Number(process.env.VISIONCLAUDE_CHANNEL_PORT ?? 18790)
@@ -99,6 +102,8 @@ Bun.serve({
       // Recheck after asynchronous body parsing so a concurrent drain cannot admit work.
       if (!initialized || draining || usageSuspended()) return new Response(null, { status: 503 })
       if (pending.size >= 8) return new Response(null, { status: 429 })
+      if ([...pending.values()].some(item => item.reply === undefined) || !budget.admit(body.image !== undefined))
+        return new Response(null, { status: 429, headers: { 'Cache-Control': 'no-store' } })
       const id = crypto.randomUUID()
       pending.set(id, { expires: Date.now() + 300000, image: body.image })
       try {
