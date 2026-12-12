@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import uuid
 from usage_policy import subscription_environment
+from usage_lock import suspended
 
 def main():
     parser = argparse.ArgumentParser()
@@ -53,7 +54,9 @@ def main():
         return 0
     try:
         launch_env = subscription_environment()
-    except ValueError as exc:
+        if suspended():
+            raise ValueError('Claude usage is suspended by the operator')
+    except (ValueError, OSError) as exc:
         parser.error(str(exc))
     with (state / "session.lock").open("a") as lock:
         try:
