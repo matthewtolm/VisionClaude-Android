@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+from usage_policy import BLOCKED
 
 LAUNCHER = Path(__file__).with_name("session_launcher.py")
 
@@ -23,7 +24,9 @@ class SessionLauncherTests(unittest.TestCase):
         fake = self.bin / "claude"
         fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/args"\nexit "${FAKE_EXIT:-0}"\n')
         fake.chmod(0o700)
-        self.env = dict(os.environ, HOME=str(self.root), PATH=str(self.bin)+os.pathsep+os.environ["PATH"], VISIONCLAUDE_CHANNEL_TOKEN="x"*32)
+        self.env = dict(os.environ, HOME=str(self.root), PATH=str(self.bin)+os.pathsep+os.environ["PATH"], VISIONCLAUDE_CHANNEL_TOKEN="x"*32, VISIONCLAUDE_SUBSCRIPTION_CONFIRMED="1")
+        for key in BLOCKED:
+            self.env.pop(key, None)
 
     def launch(self, mode, name="default", workspace=None, code=0, extra=()):
         return subprocess.run([sys.executable, str(LAUNCHER), mode, "--name", name,
@@ -69,6 +72,22 @@ class SessionLauncherTests(unittest.TestCase):
         self.assertNotEqual(self.launch("recover", "invalid", extra=("--session-id", "bad")).returncode, 0)
         self.assertNotEqual(self.launch("recover", "failed", code=7, extra=("--session-id", recovered)).returncode, 0)
         self.assertNotEqual(self.launch("resume", "failed").returncode, 0)
+
+    def test_subscription_gate(self):
+        self.env.pop("VISIONCLAUDE_SUBSCRIPTION_CONFIRMED")
+        for mode in ("new", "resume", "recover"):
+            self.assertNotEqual(self.launch(mode).returncode, 0)
+        self.assertFalse((self.root / "args").exists())
+        self.assertEqual(self.launch("list").returncode, 0)
+        self.env["VISIONCLAUDE_SUBSCRIPTION_CONFIRMED"] = "1"
+        for key in BLOCKED:
+            self.env[key] = "configured"
+            result = self.launch("new")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("configured", result.stderr)
+            self.assertFalse((self.root / "args").exists())
+            del self.env[key]
+        self.assertEqual(self.launch("new").returncode, 0)
 
 if __name__ == "__main__":
     unittest.main()
