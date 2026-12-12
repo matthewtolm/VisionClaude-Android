@@ -9,7 +9,9 @@ import threading
 from pathlib import Path
 
 
-def channel_health():
+def channel_control(action):
+    if action not in ('health', 'drain', 'undrain'):
+        raise ValueError('Invalid channel action')
     token = os.environ.get("VISIONCLAUDE_CHANNEL_TOKEN", "")
     if len(token) < 32:
         return None
@@ -17,7 +19,8 @@ def channel_health():
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    request = urllib.request.Request("http://127.0.0.1:18790/health",
+    request = urllib.request.Request("http://127.0.0.1:18790/" + action,
+                                     method="GET" if action == "health" else "POST",
                                      headers={"Authorization": "Bearer " + token})
     try:
         with opener.open(request, timeout=2) as response:
@@ -30,14 +33,19 @@ def channel_health():
         return None
 
 
+def channel_health():
+    return channel_control('health')
+
+
 class SessionSupervisor:
-    def __init__(self, workspace, config, *, spawn=subprocess.Popen, probe=channel_health):
+    def __init__(self, workspace, config, *, spawn=subprocess.Popen, probe=channel_health, control=channel_control):
         self.workspace = Path(workspace).resolve(strict=True)
         self.config = Path(config).resolve(strict=True)
         if not self.workspace.is_dir() or not self.config.is_file():
             raise ValueError("Invalid workspace or config")
         self._spawn = spawn
         self._probe = probe
+        self._control = control
         self._lock = threading.Lock()
         self._process = None
         self._name = None
@@ -65,7 +73,7 @@ class SessionSupervisor:
                              and health.get("version") == 1
                              and health.get("mcp_initialized") is True
                              and health.get("active_session") == self._name)
-                    self._state = "ready" if ready else "starting"
+                    self._state = ("draining" if health.get("draining") is True else "ready") if ready else "starting"
             return {"state": self._state, "name": self._name,
                     "exit_code": self._exit_code}
 
@@ -90,3 +98,21 @@ class SessionSupervisor:
             # Process existence does not establish MCP readiness.
             self._state = "starting"
             return {"state": self._state, "name": self._name, "exit_code": None}
+
+    def drain(self):
+        """Pause admission; never terminate a process based on request counts."""
+        with self._lock:
+            self._refresh()
+            if self._process is None:
+                raise RuntimeError("No running conversation")
+            health = self._probe()
+            if not isinstance(health, dict) or health.get("service") != "visionclaude-channel" or health.get("version") != 1 or health.get("mcp_initialized") is not True or health.get("active_session") != self._name:
+                raise RuntimeError("Channel identity or readiness unavailable")
+            result = self._control("drain")
+            if not isinstance(result, dict) or result.get("draining") is not True:
+                raise RuntimeError("Drain not confirmed")
+            self._refresh()
+            if self._process is None:
+                raise RuntimeError("Conversation exited during drain")
+            self._state = "draining"
+            return {"state": self._state, "name": self._name}
