@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 import subprocess
 import uuid
+from usage_policy import subscription_environment
 
 def main():
     parser = argparse.ArgumentParser()
@@ -50,6 +51,10 @@ def main():
                 continue
         print(json.dumps(entries))
         return 0
+    try:
+        launch_env = subscription_environment()
+    except ValueError as exc:
+        parser.error(str(exc))
     with (state / "session.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -77,7 +82,7 @@ def main():
         print("VisionClaude session:", identifier, flush=True)
         result = subprocess.run(["claude", flag, identifier, "--mcp-config", str(config)],
                                 cwd=workspace, check=False,
-                                env=dict(os.environ, VISIONCLAUDE_WORKSPACE=str(workspace),
+                                env=dict(launch_env, VISIONCLAUDE_WORKSPACE=str(workspace),
                                          VISIONCLAUDE_ACTIVE_SESSION=args.name))
         if args.mode in ("new", "recover") and result.returncode == 0:
             temporary = sessions / (args.name + ".tmp")
