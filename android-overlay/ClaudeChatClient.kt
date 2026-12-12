@@ -19,10 +19,11 @@ class ClaudeChatClient(private val profile: ServerProfile, private val token: St
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(10, TimeUnit.SECONDS).build()
 
-    private suspend fun request(path: String, text: String? = null): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun request(path: String, text: String? = null, acknowledge: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(profile.baseUrl + path)
             .header("Authorization", "Bearer " + token)
-        if (text != null) builder.post(JSONObject().put("text", text).toString()
+        if (acknowledge) builder.post("{}".toRequestBody("application/json".toMediaType()))
+        else if (text != null) builder.post(JSONObject().put("text", text).toString()
             .toRequestBody("application/json".toMediaType()))
         client.newCall(builder.build()).execute().use { response ->
             check(response.isSuccessful) { "Claude gateway HTTP " + response.code }
@@ -81,7 +82,15 @@ class ClaudeChatClient(private val profile: ServerProfile, private val token: St
             delay(1500)
             val result = request("claude/replies/" + id)
             when (result.getString("status")) {
-                "completed" -> return result.getString("text").also { check(it.length <= 16000) }
+                "completed" -> {
+                    val answer = result.getString("text")
+                    check(answer.length <= 16000)
+                    try {
+                        request("claude/replies/" + id + "/ack", acknowledge = true)
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { /* Receipt failure must not discard a valid answer. */ }
+                    return answer
+                }
                 "pending" -> Unit
                 else -> error("Invalid Claude response")
             }
