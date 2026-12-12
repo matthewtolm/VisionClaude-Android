@@ -85,3 +85,18 @@ class ClaudeGatewayTests(unittest.TestCase):
         for value in (False, None, 1, "true"):
             with patch("app.channel_request", return_value={"acknowledged": value}):
                 self.assertEqual(self.client.post(path, headers=self.headers).status_code, 502)
+
+    def test_usage_status(self):
+        path = "/claude/usage"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.get(path, headers=self.headers).status_code, 503)
+        for value in (True, False, None, 1, "false"):
+            with patch("app.channel_request", return_value={
+                "service": "visionclaude-channel", "version": 1, "usage_suspended": value
+            }):
+                response = self.client.get(path, headers=self.headers)
+                self.assertEqual(response.status_code, 200 if type(value) is bool else 502)
+                if type(value) is bool:
+                    self.assertEqual(response.json(), {"suspended": value,
+                        "billing_verified": False, "remaining_percent": None, "reset_at": None})
+                    self.assertEqual(response.headers["cache-control"], "no-store")
