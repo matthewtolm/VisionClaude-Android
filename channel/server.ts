@@ -13,6 +13,7 @@ import { GarageStore } from './garage'
 import { GARAGE_TOOLS, handleGarageTool } from './garage_tools'
 import { handleGarageHttp } from './garage_http'
 import { VPIC_TOOL, handleVpicTool, LookupLimiter, vpicEnabled } from './vpic'
+import { DOCUMENT_TOOLS, handleDocumentTool, gatewayPort, loopbackFetcher } from './documents'
 const stateRoot = join(homedir(), '.visionclaude')
 // Persistent across restarts; an untrusted ledger fails closed (reported as invalid_state).
 const budget = new RequestBudget(() => Date.now(), readLimits(process.env), new FileLedgerStore(join(stateRoot, 'request-ledger.json')))
@@ -24,6 +25,12 @@ const vpic = { enabled: vpicEnabled(process.env), limiter: new LookupLimiter() }
 const token = process.env.VISIONCLAUDE_CHANNEL_TOKEN ?? ''
 if (token.length < 32) throw new Error('Channel token must contain at least 32 characters')
 const port = Number(process.env.VISIONCLAUDE_CHANNEL_PORT ?? 18790)
+// Document library on the loopback media gateway; page images take admission from the shared ledger.
+const mediaPort = gatewayPort(process.env)
+const documents = { fetcher: mediaPort === null ? null : loopbackFetcher(mediaPort, token), images: {
+  precheck: () => !usageSuspended() && budget.snapshot().windows.every(w => w.requests < w.request_limit && w.images < w.image_limit),
+  admit: () => usageSuspended() ? 'unavailable' as const : budget.admit(true),
+} }
 const pending = new Map<string, { expires: number; reply?: string; image?: string; acknowledged?: boolean }>()
 const mcp = new Server({ name: 'visionclaude-android', version: '0.1.0' }, {
   capabilities: { tools: {}, experimental: { 'claude/channel': {} } },
@@ -32,12 +39,14 @@ const mcp = new Server({ name: 'visionclaude-android', version: '0.1.0' }, {
 mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{
   name: 'reply', description: 'Return a response to the originating Android request',
   inputSchema: { type: 'object', properties: { message_id: { type: 'string' }, text: { type: 'string' } }, required: ['message_id', 'text'] }
-}, { name: 'get_image', description: 'Retrieve the JPEG attached to this request', inputSchema: { type: 'object', properties: { message_id: { type: 'string' } }, required: ['message_id'] } }, ...GARAGE_TOOLS, VPIC_TOOL] }))
+}, { name: 'get_image', description: 'Retrieve the JPEG attached to this request', inputSchema: { type: 'object', properties: { message_id: { type: 'string' } }, required: ['message_id'] } }, ...GARAGE_TOOLS, VPIC_TOOL, ...DOCUMENT_TOOLS] }))
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
   const garageResult = handleGarageTool(garage, req.params.name, req.params.arguments)
   if (garageResult) return garageResult
   const vpicResult = await handleVpicTool(req.params.name, req.params.arguments, vpic)
   if (vpicResult) return vpicResult
+  const documentResult = await handleDocumentTool(req.params.name, req.params.arguments, documents)
+  if (documentResult) return documentResult
   const args = req.params.arguments ?? {}
   const entry = typeof args.message_id === 'string' ? pending.get(args.message_id) : undefined
   if (req.params.name === 'get_image') {
