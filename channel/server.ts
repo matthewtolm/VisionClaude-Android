@@ -11,6 +11,7 @@ import { readUsageState, type UsageState } from './usage_state'
 import { pointerName, validPointerContents, SESSION_NAME } from './session_catalog'
 import { GarageStore } from './garage'
 import { GARAGE_TOOLS, handleGarageTool } from './garage_tools'
+import { handleGarageHttp } from './garage_http'
 import { VPIC_TOOL, handleVpicTool, LookupLimiter, vpicEnabled } from './vpic'
 const stateRoot = join(homedir(), '.visionclaude')
 // Persistent across restarts; an untrusted ledger fails closed (reported as invalid_state).
@@ -70,6 +71,8 @@ Bun.serve({
       return new Response(null, { status: 401 })
     for (const [id, item] of pending) if (item.expires <= Date.now()) pending.delete(id)
     const path = new URL(req.url).pathname
+    const garageResponse = await handleGarageHttp(garage, req)
+    if (garageResponse) return garageResponse
     if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1, mcp_initialized: initialized, active_session: initialized ? activeName : null, ...(usage => ({ usage_suspended: usage.suspended, usage_suspension_reason: usage.reason, usage_suspension_reset_at: usage.reset_at }))(usageState()), local_budget: budget.snapshot(), draining, pending_requests: [...pending.values()].filter(item => item.reply === undefined).length, retained_replies: [...pending.values()].filter(item => item.reply !== undefined).length, unacknowledged_replies: [...pending.values()].filter(item => item.reply !== undefined && !item.acknowledged).length }, { headers: { 'Cache-Control': 'no-store' } })
     if (path === '/drain' && req.method === 'POST') {
       draining = true

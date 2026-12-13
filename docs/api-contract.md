@@ -79,3 +79,15 @@ Both gateways read `VISIONCLAUDE_CHANNEL_PORT` (integer 1024–65535, default 18
  "reset_at": null, "local_budget": <validated copy of the channel's local_budget, or null if absent>}
 ```
 `reset_at` and `remaining_percent` stay `null`: they are reserved for provider-reported telemetry, and none is available. The gateway returns 502 when `suspended` is not a bool, when the reason is outside the enum, or when the reason is inconsistent with `suspended`, or when `local_budget` is present but malformed (wrong window order or names, negative or non-integer counts, more than 100000, or an image limit above the request limit).
+
+## Batch 3: garage routes (2026-12-13)
+Channel (loopback, channel token): `GET /garage` → `{profiles:[summary], active_id}`; `GET /garage/{uuid}` → `{profile, active, vin_inspection}`; `POST /garage/active {"id": uuid|null}` → `{active_id}` (body ≤1 KiB, exactly one key; unknown profile 404); `DELETE /garage/{uuid}?confirm=true` → `{deleted:true}` (no confirm 422, missing 404). `/garage` with a non-GET method → 405. Corrupt or insecure storage → 503. No request budget, available while usage is suspended.
+
+Gateway (media token), Python implemented; Rust pending (after the Rust media port):
+| Route | Success | Errors |
+|---|---|---|
+| GET /garage | 200 `{profiles, active_id}`, no-store | channel response ≤1 MiB; >500 profiles, non-UUID ids or active_id → 502 |
+| GET /garage/{uuid} | 200 `{profile, active, vin_inspection}`, no-store | invalid UUID 422; profile id mismatch or non-bool active → 502 |
+| POST /garage/active | 200 `{active_id}` | body >1 KiB 413; anything but `{"id": uuid|null}` 422 |
+| DELETE /garage/{uuid}?confirm=true | 200 `{deleted:true}` | no confirm 422 (channel not called) |
+Channel 404/422/429 pass through; other channel failures 503, as for the Claude routes.
