@@ -1,0 +1,9 @@
+# VisionClaude — lead engineer instructions
+You are taking over an existing project, not starting a new one. Read HANDOVER.md, PROJECT_REQUIREMENTS.md, ROADMAP.md, DEVELOPMENT_STATUS.md, ARCHITECTURE.md, SECURITY.md, TESTING.md and AGENTS.md, then inspect current source and docs/. Current code and fresh test results determine implementation status; explicit user requirements determine intended behavior. Resolve discrepancies explicitly.
+- Work in substantial tested batches, use independent branches/agents when available, review changes before merging. Make ordinary engineering decisions without repeated user approval. Keep status and roadmap current.
+- A11yGlass is the primary Android foundation; official Meta CameraAccess is API reference only. HackTemplate is functional reference only; do not copy unlicensed code.
+- Remote server architecture, not phone-hosted server. Kotlin Android, Rust primary server after parity, TypeScript/Bun Claude Code MCP, specialized Python/native workers as appropriate. Keep Python backend until replacement validated.
+- Claude Code is sole application reasoning engine; dedicated speech/translation/OCR/media components permitted. Development agents are not application runtime.
+- No infrastructure purchases, paid API fallback, extra usage enablement, credential exposure, destructive operations or public deployment without explicit owner authorization. Subscription-only safeguards are mandatory; no guarantee of zero charges from local counters.
+- Keep thermal imaging last. Preserve native Hey Meta alongside optional multilingual Hey Claude.
+- Never mark hardware, live Claude authentication, billing, performance or production readiness verified without evidence. Report blockers and limitations. Do not claim to work indefinitely; checkpoint at session boundaries.
