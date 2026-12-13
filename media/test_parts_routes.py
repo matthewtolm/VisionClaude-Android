@@ -103,12 +103,14 @@ class PartsRoutesTests(unittest.TestCase):
         self.assertEqual(self.client.put("/parts/" + SET_ID, headers=self.headers).status_code, 405)
 
     def test_url_check(self):
-        for good in ("https://www.ebay.com/itm/1", "https://shop.example.com/a?b=c#d"):
+        for good in ("https://www.ebay.com/itm/1", "https://shop.example.com/a?b=c#d",
+                     "https://shop.example.com/a[1]?b=[2]"):
             self.assertTrue(is_public_https_url(good))
         for bad in ("http://example.com/", "https://user:pw@example.com/", "https://example.com@evil.com/",
                     "https://127.0.0.1/", "https://[::1]/", "https://localhost/", "https://a.local/",
                     "https://metadata.internal/", "https://intranet/", "https://example.com:8443/",
-                    "https://example.com/a b", "https://" + "a" * 2048 + ".com/", None, 5, ""):
+                    "https://example.com/a b", "https://" + "a" * 2048 + ".com/", None, 5, "",
+                    "https://[v1.example.com]/", "https://[v7.shop.example]:/p"):
             self.assertFalse(is_public_https_url(bad), bad)
 
 

@@ -96,6 +96,39 @@ into 403), not a 1008/1013 close frame as the inventory in
 Timeouts (5 s, 3 s for status) are covered by the Rust unit tests rather than
 here, to keep the harness fast.
 
+## Garage, parts and documents scenarios (Batch 4)
+
+134 garage/parts scenarios (profile `main`, fake channel; the fake now answers
+DELETE): authentication on every route, listing/record validation (each 502
+rule), the 1 MiB response cap for listings and records versus the default
+128 KiB cap for `POST /garage/active` and `DELETE /garage/{id}` (Python uses
+`GARAGE_MAX_BYTES` only for the GET routes), the exactly-one-key active body
+and its 1 KiB limit, confirmation before any channel call, combined path and
+query validation, `/garage/active` falling through to the UUID route for GET
+and DELETE, 31 listing URLs (accepted and refused) and wrong methods.
+
+151 document scenarios (profiles `documents`, `documents-quota`,
+`documents-bad-env`, `documents-reserve`, `documents-short-token`; a fresh
+media directory per scenario): token separation (media token on Android
+routes, channel token on `/internal/documents/*`), the four proxy headers,
+upload rules (content type, metadata, magic bytes, declared size, quota, disk
+reserve, invalid configuration, 20 active jobs), listing and metadata over a
+fixture library (ready, failed, unknown status, non-string `created_at`,
+invalid entries, a symlinked directory), original download with ranges,
+confirmed delete, FTS5 search (term quoting, diacritics, ordering, limits),
+page text and rendered page images. Four flows run the real worker: upload →
+extract → search → read → render → delete; encrypted and malformed PDFs; a
+second upload while one streams (429); and a request from `127.0.0.2`
+(refused: only `127.0.0.1`/`::1` count as loopback). Rust gets
+`VISIONCLAUDE_DOCUMENTS_WORKER=media/documents_worker.py` and the `--python-exe`
+interpreter. Two more compatibility checks share one directory: Python uploads
+and extracts, Rust (no worker) reads, searches and deletes; Rust uploads,
+Python extracts and finds it.
+
+Upload responses and flow observations mask generated ids and timestamps, and
+report `queued`/`extracting` as `<pending>` because the extractor may pick the
+upload up before the response is built (in both backends).
+
 ## Known divergences
 
 A known divergence excuses only the Python reference: Rust must still meet the
@@ -121,6 +154,14 @@ and a Rust unit test (`media_tests.rs`) pins the behaviour:
 - Starlette 0.46 aborts multi-range `Range` requests (it miscounts the
   multipart length and the connection is dropped). Rust answers 200 with the
   whole file when ranges remain disjoint after Starlette's merge.
+
+Also fixed in Python 2026-12-13 while porting the garage, parts and document
+routes (both backends now behave alike): a bracketed IPvFuture listing host
+such as `https://[v1.example.com]/` was accepted by `parts_routes`
+(`media/test_parts_routes.py`); a non-string `created_at` in a document's
+`meta.json` made the listings answer 500; a relative `MEDIA_DIRECTORY` made
+every extraction fail because the worker runs with `cwd=/`
+(`media/test_documents.py` `RegressionTests`).
 
 Fixed in Python 2026-12-13 (media/test_invalid_manifests.py): the three items above about
 non-string segment ids, non-string marker sources and oversized frame headers now
@@ -187,6 +228,14 @@ Gateway:
   input and lone surrogate escapes; serde_json rejects them (Rust answers 422
   for such a message body and 503 for such a channel response). Neither Android
   nor the Bun channel produces them.
+- Listing bodies (garage profiles, part sets, document metadata) are passed
+  through as parsed JSON: integers beyond 64 bits and float spellings
+  (`1e+16` vs `1e16`) can be re-serialized differently (same values for
+  doubles). The Bun channel and the extraction worker do not produce them.
+- `is_public_https_url` reproduces `urllib.parse.urlsplit`, `str.isprintable`
+  and `str.isdigit` with tables generated from Python 3.12's Unicode 15.0
+  database (`rust-backend/tools/gen_unicode_tables.py`); host lowercasing uses
+  Rust's Unicode tables. 49,522 generated URLs gave identical results.
 - Python's channel timeout is a per-socket-operation timeout (a channel that
   trickles bytes can exceed 5 s); Rust enforces a total deadline.
 - Rust and Pillow resample with different bicubic implementations, so the

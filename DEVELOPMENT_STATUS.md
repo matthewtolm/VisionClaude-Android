@@ -45,8 +45,15 @@ Next: Rust media/recording port (agent in progress), Rust garage/parts/documents
 - docs/api-contract.md: WebSocket refusals are HTTP 403 handshake responses.
 Unverified: Rust with real Android/glasses, TLS/WSS behind a proxy, long recordings, disk exhaustion in practice, load. Rust sends no WebSocket keepalive pings (uvicorn does).
 
+## Batch 4b (branch dev/batch4-rust-routes)
+- Phase 8A: Rust `/garage`, `/parts` and document library routes (`rust-backend/src/garage.rs`, `documents.rs`). Documents keep the unchanged Python worker for all PDF parsing/rendering (Rust starts it with the same arguments, environment and limits; `VISIONCLAUDE_DOCUMENTS_WORKER`/`VISIONCLAUDE_DOCUMENTS_PYTHON`); search/page text via rusqlite with bundled SQLite (FTS5). Internal routes: channel token, peer exactly 127.0.0.1/::1, proxy headers refused.
+- Listing-URL check uses Unicode tables generated from Python 3.12 (Unicode 15.0); generator pinned to 3.12. 49,522 generated URLs identical in Python and Rust.
+- Contract harness: 697 scenarios (225 gateway, 134 garage/parts, 148 media HTTP, 35 media flows, 147 document HTTP, 4 document flows with the real worker, 2 media + 2 document cross-backend storage checks) pass --strict locally (Python 3.12.16).
+- Python fixes found by the port: bracketed IPvFuture listing hosts were accepted; non-string `created_at` made document listings 500; relative `MEDIA_DIRECTORY` broke every extraction (worker cwd=/).
+Unverified: Rust document/garage/parts routes on a device or in a container; Rust is not the default backend. Without a configured worker Rust stores uploads but does not extract (and does not run orphan cleanup).
+
 ## Batch 5 (branch dev/batch5)
 - PR #4 (batch 4) merged to main as f8c07a3 (Backend CI and Rust CI green on ce101df).
 - Owner decision 2026-12-13 (Phase 14): writes/resets/actuation in scope with per-action on-phone confirmation and safeguards (docs/mechanical-service-assistant.md); heavy-duty J1939/J1708 required. Adapter choice still pending. PROJECT_REQUIREMENTS.md updated (previously read-only).
-- In progress (agents): Rust garage/parts/documents routes (dev/batch4-rust-routes); Bergamot host/Android build feasibility (dev/batch4-translation).
+- Merged into batch 5: Rust garage/parts/documents routes (Batch 4b below; Rust CI and Backend CI green on d163c6f). In progress (agent): Bergamot feasibility (dev/batch4-translation).
 - Phase 14 core (adapter-independent): J1939/J1587/ISO-TP/UDS decoding and the write gate (docs/vehicle-diagnostics.md). DiagnosticsChecks 93/0 locally. No adapter, UI or vehicle test. Adapter research: docs/diagnostic-adapters.md (NEXIQ Blue-Link 2 pending SDK confirmation from the vendor).

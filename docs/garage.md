@@ -42,7 +42,7 @@ All arguments are validated strictly: unknown keys are rejected, the total argum
 ## What is not implemented
 - No manufacturer or WMI decode database and no OEM or third-party data source (VIN decoder services, service information portals).
 - No Android garage UI, camera-to-VIN capture flow or confirmation flow for deletion.
-- No HTTP gateway endpoint (Python or Rust backend) for garage data. Profiles are currently reachable only through the MCP channel on the Claude Code host.
+- HTTP gateway routes for Android (`/garage`, media token) exist in both the Python and the Rust backend and proxy the channel's loopback routes (docs/api-contract.md); they were compared by the contract harness, not tested on a device.
 - No multi-user or tenant scoping, no sync, no export or import, no encryption at rest beyond filesystem permissions.
 - Concurrent writers are not coordinated. A single channel process is assumed.
 - Not verified with live Claude Code, real vehicles or hardware.

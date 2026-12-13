@@ -83,7 +83,7 @@ impl MediaState {
 type Result<T> = std::result::Result<T, ApiError>;
 
 /// FastAPI routes declared for GET do not answer HEAD (405), unlike axum's `get`.
-fn get_only<H, T>(handler: H) -> MethodRouter<AppState>
+pub(crate) fn get_only<H, T>(handler: H) -> MethodRouter<AppState>
 where
     H: axum::handler::Handler<T, AppState>,
     T: 'static,
@@ -112,10 +112,10 @@ pub fn routes() -> Router<AppState> {
 // Query parameters (FastAPI/pydantic semantics)
 // ---------------------------------------------------------------------------
 
-struct Query(Vec<(String, String)>);
+pub(crate) struct Query(Vec<(String, String)>);
 
 impl Query {
-    fn parse(uri: &Uri) -> Self {
+    pub(crate) fn parse(uri: &Uri) -> Self {
         Query(
             form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
                 .map(|(k, v)| (k.into_owned(), v.into_owned()))
@@ -124,7 +124,7 @@ impl Query {
     }
 
     /// Starlette keeps the last value of a repeated parameter.
-    fn last(&self, name: &str) -> Option<&str> {
+    pub(crate) fn last(&self, name: &str) -> Option<&str> {
         self.0
             .iter()
             .rev()
@@ -132,7 +132,7 @@ impl Query {
             .map(|(_, v)| v.as_str())
     }
 
-    fn float(&self, name: &str, default: f64, errors: &mut Vec<Value>) -> f64 {
+    pub(crate) fn float(&self, name: &str, default: f64, errors: &mut Vec<Value>) -> f64 {
         match self.last(name) {
             None => default,
             Some(raw) => pycompat::pydantic_float(raw).unwrap_or_else(|| {
@@ -142,7 +142,7 @@ impl Query {
         }
     }
 
-    fn int(&self, name: &str, default: i64, errors: &mut Vec<Value>) -> i64 {
+    pub(crate) fn int(&self, name: &str, default: i64, errors: &mut Vec<Value>) -> i64 {
         match self.last(name) {
             None => default,
             Some(raw) => pycompat::pydantic_int(raw).unwrap_or_else(|| {
@@ -152,7 +152,7 @@ impl Query {
         }
     }
 
-    fn bool(&self, name: &str, default: bool, errors: &mut Vec<Value>) -> bool {
+    pub(crate) fn bool(&self, name: &str, default: bool, errors: &mut Vec<Value>) -> bool {
         match self.last(name) {
             None => default,
             Some(raw) => pycompat::pydantic_bool(raw).unwrap_or_else(|| {
@@ -163,7 +163,7 @@ impl Query {
     }
 }
 
-fn check(errors: Vec<Value>) -> Result<()> {
+pub(crate) fn check(errors: Vec<Value>) -> Result<()> {
     if errors.is_empty() {
         Ok(())
     } else {
@@ -173,7 +173,7 @@ fn check(errors: Vec<Value>) -> Result<()> {
 
 /// Path UUID validation that also collects query errors (FastAPI reports
 /// path errors first, then query errors, in one 422 body).
-fn path_uuid_into(raw: &str, errors: &mut Vec<Value>) -> String {
+pub(crate) fn path_uuid_into(raw: &str, errors: &mut Vec<Value>) -> String {
     match path_uuid(raw) {
         Ok(id) => id,
         Err(e) => {
@@ -186,7 +186,7 @@ fn path_uuid_into(raw: &str, errors: &mut Vec<Value>) -> String {
 }
 
 /// Awaits a spawned task; a panic is an unhandled exception (500).
-async fn spawned<T: Send + 'static>(
+pub(crate) async fn spawned<T: Send + 'static>(
     future: impl std::future::Future<Output = Result<T>> + Send + 'static,
 ) -> Result<T> {
     tokio::spawn(future)
@@ -194,7 +194,7 @@ async fn spawned<T: Send + 'static>(
         .unwrap_or_else(|_| Err(ApiError::internal()))
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
     tokio::task::spawn_blocking(work)
@@ -202,7 +202,7 @@ async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|_| Err(ApiError::internal()))
 }
 
-fn internal<E>(_: E) -> ApiError {
+pub(crate) fn internal<E>(_: E) -> ApiError {
     ApiError::internal()
 }
 

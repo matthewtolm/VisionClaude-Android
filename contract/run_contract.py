@@ -37,6 +37,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import documents_contract  # noqa: E402
 import media_contract  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -150,7 +151,7 @@ class FakeChannel:
                 except OSError:
                     pass  # client stopped reading an oversized response
 
-            do_GET = do_POST = _handle
+            do_GET = do_POST = do_DELETE = _handle
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
@@ -211,7 +212,12 @@ class Backend:
     def request(self, method: str, path: str, headers: dict, body: bytes):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         try:
-            connection.request(method, path, body=body or None, headers=headers)
+            try:
+                connection.request(method, path, body=body or None, headers=headers)
+            except (BrokenPipeError, ConnectionResetError):
+                # The backend answered early (for example 413/507 from headers) and closed the
+                # connection while the body was still being sent; its response is still readable.
+                pass
             response = connection.getresponse()
             data = response.read()
             return response.status, {k.lower(): v for k, v in response.getheaders()}, data
@@ -238,6 +244,7 @@ def backend_env(profile: dict, channel_port: int, media_directory: str, slow_bin
     env["VISIONCLAUDE_CHANNEL_TOKEN"] = profile.get("channel_token", CHANNEL_TOKEN)
     port = profile.get("channel_port", "fake")
     env["VISIONCLAUDE_CHANNEL_PORT"] = str(channel_port) if port == "fake" else str(port)
+    env.update(profile.get("env", {}))
     if profile.get("slow_ffmpeg") and slow_bin is not None:
         env["PATH"] = str(slow_bin) + os.pathsep + env.get("PATH", "")
     return env
@@ -255,13 +262,18 @@ def make_slow_bin(workdir: Path) -> Path:
     return directory
 
 
-def start_backend(kind: str, rust_path: Path | None, python_exe: str, env: dict, logdir: Path) -> Backend:
+def start_backend(kind: str, rust_path: Path | None, python_exe: str, env: dict, logdir: Path,
+                  documents_worker: bool = True) -> Backend:
     port = free_port()
     if kind == "python":
         command = [python_exe, "-m", "uvicorn", "app:app", "--host", "127.0.0.1",
                    "--port", str(port), "--log-level", "warning"]
         return Backend("python", command, MEDIA_DIR, env, port, logdir)
     env = dict(env, VISIONCLAUDE_CORE_PORT=str(port))
+    if documents_worker:
+        # Rust runs the same untrusted-PDF worker as Python, with the same interpreter.
+        env.update(VISIONCLAUDE_DOCUMENTS_WORKER=str(MEDIA_DIR / "documents_worker.py"),
+                   VISIONCLAUDE_DOCUMENTS_PYTHON=python_exe)
     return Backend("rust", [str(rust_path)], REPO / "rust-backend", env, port, logdir)
 
 
@@ -561,7 +573,176 @@ def build_scenarios() -> list[dict]:
         S.append(scenario(f"{profile} messages", "POST", "/claude/messages", 503, profile=profile,
                           body={"text": "hi"}))
         S.append(scenario(f"{profile} status", "GET", "/claude/status", 200, profile=profile))
+    S.extend(local_data_scenarios())
     S.extend(media_contract.build(scenario, flow, make_jpeg, AUTH))
+    S.extend(documents_contract.build(scenario, flow, AUTH, CHANNEL_TOKEN))
+    return S
+
+
+MESSAGE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+
+def listing(**overrides) -> dict:
+    item = {"group": "exact_match", "title": "Injector", "merchant": "Example Parts",
+            "url": "https://shop.example.com/p/1", "price": {"amount": "89.50", "currency": "USD"},
+            "condition": "new", "shipping": None, "availability": "In stock",
+            "checked_at": "2026-12-13T11:55:00Z", "match_evidence": "Part number matches",
+            "uncertainty": "None identified", "source": "claude_web_research", "verified_by_app": False}
+    item.update(overrides)
+    return item
+
+
+def part_set(results=None, **overrides) -> dict:
+    item = {"id": ID, "message_id": MESSAGE_ID, "garage_profile_id": None,
+            "created_at": "2026-12-13T12:00:00.000Z",
+            "query": {"markings": [], "part_numbers": ["0280158117"]},
+            "results": [listing()] if results is None else results, "notes": None}
+    item.update(overrides)
+    return {"set": item}
+
+
+def local_data_scenarios() -> list[dict]:
+    """Garage (/garage) and Visual Part Finder (/parts): channel-backed local data."""
+    S = []
+    profile = {"id": ID, "name": "Truck", "vin": "1HGCM82633A004352", "odometer": 120345.5,
+               "tags": ["diesel", "fleet"]}
+    garage_get = f"/garage/{ID}"
+    routes = [("GET", "/garage"), ("GET", garage_get), ("POST", "/garage/active"),
+              ("DELETE", garage_get + "?confirm=true"), ("GET", "/parts"), ("GET", f"/parts/{ID}"),
+              ("DELETE", f"/parts/{ID}?confirm=true")]
+    for method, path in routes:
+        S.append(scenario(f"local auth missing {method} {path}", method, path, 401, auth=False,
+                          body={"id": None} if method == "POST" else b""))
+        S.append(scenario(f"local auth wrong token {method} {path}", method, path, 401, auth=False,
+                          headers={"Authorization": "Bearer " + CHANNEL_TOKEN}))
+    S.append(scenario("garage auth before uuid", "GET", "/garage/nope", 401, auth=False))
+
+    # Listing.
+    S.append(scenario("garage list", "GET", "/garage", 200,
+                      channel={"/garage": ok({"profiles": [profile], "active_id": ID})}))
+    S.append(scenario("garage list missing active", "GET", "/garage", 200,
+                      channel={"/garage": ok({"profiles": [], "extra": 1})}))
+    S.append(scenario("garage list 500 profiles", "GET", "/garage", 200,
+                      channel={"/garage": ok({"profiles": [{"id": ID}] * 500, "active_id": None})}))
+    for label, data in [("profiles string", {"profiles": "x"}), ("profiles missing", {"active_id": None}),
+                        ("501 profiles", {"profiles": [{"id": ID}] * 501}),
+                        ("profile not object", {"profiles": [ID]}), ("bad id", {"profiles": [{"id": "nope"}]}),
+                        ("uppercase id", {"profiles": [{"id": ID.upper()}]}),
+                        ("braced id", {"profiles": [{"id": "{" + ID + "}"}]}),
+                        ("active invalid", {"profiles": [], "active_id": "nope"}),
+                        ("active number", {"profiles": [], "active_id": 5})]:
+        S.append(scenario(f"garage list invalid {label}", "GET", "/garage", 502, channel={"/garage": ok(data)}))
+    exact = b'{"profiles":[],"active_id":null}'
+    S.append(scenario("garage list exactly 1 MiB", "GET", "/garage", 200,
+                      channel={"/garage": {"raw": exact + b" " * (1048576 - len(exact))}}))
+    S.append(scenario("garage list 1 MiB + 1", "GET", "/garage", 502,
+                      channel={"/garage": {"raw": exact + b" " * (1048577 - len(exact))}}))
+    for code, expected in [(404, 404), (429, 429), (500, 503)]:
+        S.append(scenario(f"garage list channel {code}", "GET", "/garage", expected,
+                          channel={"/garage": ok({}, code)}))
+
+    # One profile.
+    S.append(scenario("garage get", "GET", garage_get, 200,
+                      channel={garage_get: ok({"profile": profile, "active": True,
+                                               "vin_inspection": {"valid": True, "wmi": "1HG"}})}))
+    S.append(scenario("garage get no vin inspection", "GET", "/garage/" + ID.upper().replace("-", ""), 200,
+                      channel={garage_get: ok({"profile": {"id": ID}, "active": False})}))
+    for label, data in [("id mismatch", {"profile": {"id": MESSAGE_ID}, "active": True}),
+                        ("profile missing", {"active": True}), ("active string", {"profile": {"id": ID}, "active": "true"}),
+                        ("active number", {"profile": {"id": ID}, "active": 1}),
+                        ("active missing", {"profile": {"id": ID}})]:
+        S.append(scenario(f"garage get invalid {label}", "GET", garage_get, 502, channel={garage_get: ok(data)}))
+    S.append(scenario("garage get active is not a uuid", "GET", "/garage/active", 422))
+    S.append(scenario("garage get invalid uuid", "GET", "/garage/nope", 422))
+    S.append(scenario("garage get channel 404", "GET", garage_get, 404, channel={garage_get: ok({}, 404)}))
+
+    # Active profile.
+    for label, body, reply in [("set", {"id": ID}, {"active_id": ID}), ("clear", {"id": None}, {"active_id": None}),
+                               ("clear missing reply", {"id": None}, {})]:
+        S.append(scenario(f"garage active {label}", "POST", "/garage/active", 200,
+                          channel={"/garage/active": ok(reply)}, body=body))
+    for label, body in [("extra key", {"id": ID, "x": 1}), ("no id", {}), ("uppercase", {"id": ID.upper()}),
+                        ("number", {"id": 5}), ("list", [ID]), ("not json", "nope"), ("empty", b"")]:
+        S.append(scenario(f"garage active invalid {label}", "POST", "/garage/active", 422,
+                          channel={"/garage/active": ok({"active_id": ID})}, body=body))
+    S.append(scenario("garage active 1025 bytes", "POST", "/garage/active", 413,
+                      body=b'{"id":null}' + b" " * (1025 - 11)))
+    S.append(scenario("garage active exactly 1024 bytes", "POST", "/garage/active", 200,
+                      channel={"/garage/active": ok({"active_id": None})},
+                      body=b'{"id":null}' + b" " * (1024 - 11)))
+    S.append(scenario("garage active channel mismatch", "POST", "/garage/active", 502,
+                      channel={"/garage/active": ok({"active_id": MESSAGE_ID})}, body={"id": ID}))
+    S.append(scenario("garage active channel 404", "POST", "/garage/active", 404,
+                      channel={"/garage/active": ok({}, 404)}, body={"id": ID}))
+    small = b'{"active_id":null}'
+    S.append(scenario("garage active reply over 128 KiB", "POST", "/garage/active", 502,
+                      channel={"/garage/active": {"raw": small + b" " * (131073 - len(small))}}, body={"id": None}))
+
+    # Confirmed deletes (the channel is not called without confirmation).
+    for kind in ("garage", "parts"):
+        base = f"/{kind}/{ID}"
+        channel = {base + "?confirm=true": ok({"deleted": True})}
+        for query in ("", "?confirm=false", "?confirm=0"):
+            S.append(scenario(f"{kind} delete unconfirmed {query or 'none'}", "DELETE", base + query, 422,
+                              channel=channel))
+        S.append(scenario(f"{kind} delete confirmed", "DELETE", base + "?confirm=yes", 200, channel=channel))
+        S.append(scenario(f"{kind} delete invalid uuid and confirm", "DELETE", f"/{kind}/nope?confirm=maybe", 422))
+        S.append(scenario(f"{kind} delete channel says no", "DELETE", base + "?confirm=true", 502,
+                          channel={base + "?confirm=true": ok({"deleted": 1})}))
+        S.append(scenario(f"{kind} delete channel 404", "DELETE", base + "?confirm=true", 404,
+                          channel={base + "?confirm=true": ok({}, 404)}))
+    S.append(scenario("garage delete active is not a uuid", "DELETE", "/garage/active?confirm=true", 422))
+    small = b'{"deleted":true}'
+    S.append(scenario("garage delete reply over 128 KiB", "DELETE", f"/garage/{ID}?confirm=true", 502,
+                      channel={f"/garage/{ID}?confirm=true": {"raw": small + b" " * (131073 - len(small))}}))
+    S.append(scenario("parts delete reply 1 MiB", "DELETE", f"/parts/{ID}?confirm=true", 200,
+                      channel={f"/parts/{ID}?confirm=true": {"raw": small + b" " * (1048576 - len(small))}}))
+
+    # Parts.
+    sets = [{"id": ID, "message_id": MESSAGE_ID, "created_at": "2026-12-13T12:00:00.000Z", "result_count": 1}]
+    S.append(scenario("parts list", "GET", "/parts", 200, channel={"/parts": ok({"sets": sets})}))
+    S.append(scenario("parts list 200 sets", "GET", "/parts", 200,
+                      channel={"/parts": ok({"sets": sets * 200})}))
+    for label, data in [("sets missing", {}), ("201 sets", {"sets": sets * 201}),
+                        ("bad message id", {"sets": [dict(sets[0], message_id="x")]}),
+                        ("set not object", {"sets": [ID]})]:
+        S.append(scenario(f"parts list invalid {label}", "GET", "/parts", 502, channel={"/parts": ok(data)}))
+    part = f"/parts/{ID}"
+    S.append(scenario("parts get", "GET", part, 200, channel={part: ok(part_set())}))
+    S.append(scenario("parts get 30 results", "GET", part, 200,
+                      channel={part: ok(part_set([listing(url=f"https://shop.example.com/p/{i}") for i in range(30)]))}))
+    good_urls = ["https://www.ebay.com/itm/1", "https://shop.example.com/a?b=c#d", "https://example.com./x",
+                 "https://example.com:/x", "https://bücher.de/katalog", "https://shop.example.com/a[1]?b=[2]"]
+    for url in good_urls:
+        S.append(scenario(f"parts get url ok {url}", "GET", part, 200,
+                          channel={part: ok(part_set([listing(url=url)]))}))
+    bad_urls = ["http://example.com/", "https://user:pw@example.com/", "https://example.com@evil.com/",
+                "https://127.0.0.1/", "https://[::1]/", "https://[v1.example.com]/", "https://localhost/",
+                "https://a.local/", "https://router.LAN/", "https://metadata.internal/", "https://intranet/",
+                "https://example.com:8443/", "https://example.com:443/", "https://example.com:x/",
+                "https://example.com/a b", "https://example.com/a\\b", "https:example.com", "https://1.2.3.4/",
+                "https://example.123/", "https://example.\u0663/", "https://example.\u00b2/",
+                "https://exa\ufe56mple.com/", "https://example.com/\u200b", "https://" + "a" * 2048 + ".com/", ""]
+    for url in bad_urls:
+        S.append(scenario(f"parts get url refused {url[:60]!r}", "GET", part, 502,
+                          channel={part: ok(part_set([listing(url=url)]))}))
+    for label, data in [("31 results", part_set([listing()] * 31)), ("id mismatch", part_set(id=MESSAGE_ID)),
+                        ("message id", part_set(message_id="x")),
+                        ("results missing", {"set": {"id": ID, "message_id": MESSAGE_ID}}),
+                        ("group", part_set([listing(group="guess")])), ("source", part_set([listing(source="web")])),
+                        ("verified", part_set([listing(verified_by_app=True)])),
+                        ("verified zero", part_set([listing(verified_by_app=0)])),
+                        ("title number", part_set([listing(title=5)])),
+                        ("merchant missing", part_set([{k: v for k, v in listing().items() if k != "merchant"}])),
+                        ("checked_at null", part_set([listing(checked_at=None)])), ("set list", {"set": []})]:
+        S.append(scenario(f"parts get invalid {label}", "GET", part, 502, channel={part: ok(data)}))
+    S.append(scenario("parts get invalid uuid", "GET", "/parts/nope", 422))
+
+    # Methods.
+    for method, path in [("PUT", "/garage"), ("POST", "/parts"), ("HEAD", "/garage"), ("PUT", "/garage/active"),
+                         ("POST", f"/garage/{ID}"), ("PUT", f"/parts/{ID}"), ("HEAD", f"/parts/{ID}")]:
+        S.append(scenario(f"local method {method} {path}", method, path, 405))
+    S.append(scenario("garage trailing slash redirect", "GET", "/garage/", 307, compare_headers=("location",)))
     return S
 
 
@@ -574,7 +755,9 @@ PROFILES = {
     "arabic-indic-port": {"channel_port": "\u0661\u0660\u0662\u0664\u0660"},
     "media": {},
     "slow-ffmpeg": {"slow_ffmpeg": True},
+    **documents_contract.PROFILES,
 }
+CLEARED_PROFILES = ("media", "slow-ffmpeg", *documents_contract.PROFILES)
 
 
 # ---------------------------------------------------------------------------
@@ -667,7 +850,7 @@ def run_backend(kind: str, args, scenarios: list[dict], channel: FakeChannel, wo
         ctx = Context(backend, media, workdir)
         try:
             for item in items:
-                if profile in ("media", "slow-ffmpeg"):
+                if profile in CLEARED_PROFILES:
                     clear(media)
                     if item.get("setup"):
                         item["setup"](media)
@@ -706,7 +889,26 @@ def run_compat(args, channel: FakeChannel, workdir: Path):
         finally:
             python.stop()
 
-    return media_contract.storage_compatibility(both)
+    results = media_contract.storage_compatibility(both) if not args.filter or args.filter in "storage compat" else []
+
+    @contextlib.contextmanager
+    def documents_pair():
+        # Rust gets no worker, so only Python's extractor touches the shared directory.
+        directory = Path(tempfile.mkdtemp(prefix="compat-documents-", dir=workdir))
+        env = backend_env(documents_contract.PROFILES["documents"], channel.port, str(directory))
+        python = start_backend("python", None, args.python_exe, env, workdir)
+        try:
+            rust = start_backend("rust", args.rust, args.python_exe, env, workdir, documents_worker=False)
+            try:
+                yield Context(python, directory, workdir), Context(rust, directory, workdir)
+            finally:
+                rust.stop()
+        finally:
+            python.stop()
+
+    if not args.filter or args.filter in "documents compat":
+        results += documents_contract.compatibility(documents_pair, CHANNEL_TOKEN)
+    return results
 
 
 def show(value) -> list[str]:
@@ -736,6 +938,7 @@ def main() -> int:
             print(f"Rust binary not found: {args.rust} (run cargo build --release)", file=sys.stderr)
             return 2
 
+    documents_contract.PYTHON_EXE = args.python_exe
     scenarios = [s for s in build_scenarios() if args.filter in s["name"]]
     names = [s["name"] for s in scenarios]
     if len(set(names)) != len(names):
@@ -756,7 +959,8 @@ def main() -> int:
                 make_slow_bin(Path(tmp))
             for kind in kinds:
                 results[kind] = run_backend(kind, args, scenarios, channel, Path(tmp))
-            if len(kinds) == 2 and (not args.filter or args.filter in "storage compat"):
+            if len(kinds) == 2 and (not args.filter or args.filter in "storage compat"
+                                    or args.filter in "documents compat"):
                 compat = run_compat(args, channel, Path(tmp))
         except RuntimeError as exc:
             print(f"FAIL backend startup: {exc}", file=sys.stderr)

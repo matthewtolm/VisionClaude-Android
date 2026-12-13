@@ -315,6 +315,48 @@ class WorkerTests(DocumentTestBase):
         connection.close()
 
 
+class RegressionTests(DocumentTestBase):
+    def write_document(self, created_at):
+        identifier = str(uuid.uuid4())
+        directory = Path(self.temp) / "documents" / identifier
+        directory.mkdir(parents=True)
+        (directory / "meta.json").write_text(json.dumps({"version": 1, "id": identifier, "title": "t",
+                                                         "created_at": created_at}))
+        (directory / "status.json").write_text(json.dumps({"status": "ready", "pages_total": 1}))
+        return identifier
+
+    def test_non_string_created_at_sorts_as_empty(self):
+        # Found by the Rust port (2026-12-13): a non-string created_at raised TypeError (500) in the sort.
+        newer = self.write_document("2026-12-13T00:00:00Z")
+        odd = self.write_document(5)
+        response = self.client.get("/documents", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([d["id"] for d in response.json()["documents"]], [newer, odd])
+        self.assertEqual(self.client.get("/internal/documents", headers=self.channel).status_code, 200)
+
+    def test_worker_gets_absolute_path_with_relative_media_directory(self):
+        # Found by the Rust port (2026-12-13): the worker runs with cwd="/", so a relative
+        # MEDIA_DIRECTORY made it open the wrong path and every extraction failed.
+        calls = []
+
+        class FakeChild:
+            def wait(self, timeout=None):
+                return 0
+
+        def fake_popen(args, **kwargs):
+            calls.append(args)
+            return FakeChild()
+
+        identifier = self.write_document("2026-12-13T00:00:00Z")
+        previous = os.getcwd()
+        os.chdir(self.temp)
+        self.addCleanup(os.chdir, previous)
+        with patch.dict(os.environ, {"MEDIA_DIRECTORY": "."}), \
+                patch.object(documents_routes.subprocess, "Popen", fake_popen):
+            documents_routes.Extractor().process(identifier)
+        self.assertEqual(calls[0][-1], os.path.join(os.path.realpath(self.temp), "documents", identifier))
+
+
 class InternalAccessTests(DocumentTestBase):
     def test_internal_routes_require_loopback_and_no_proxy_headers(self):
         self.assertEqual(self.client.get("/internal/documents", headers=self.channel).status_code, 200)
