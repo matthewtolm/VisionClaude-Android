@@ -237,3 +237,92 @@ for method in ("startAudioStreaming", "toggleAudioStreaming"):
         }
 """, 1)
 vm.write_text(source)
+
+# Route upstream microphone users through the process-wide MicrophoneArbiter (docs/voice-foundation.md).
+def patch_once(path, source, anchor, replacement):
+    """Replace exactly one occurrence of anchor; fail loudly if upstream changed."""
+    count = source.count(anchor)
+    if count != 1:
+        raise SystemExit(f"Microphone routing anchor found {count} times in {path}: {anchor!r}")
+    return source.replace(anchor, replacement, 1)
+
+voice_package = "com.meta.wearable.dat.externalsampleapps.cameraaccess.voice"
+
+# Upstream mic mode (VoiceCommandManager + AudioStreamManager) owns MicOwner.MIC_MODE while on.
+vm = base / "stream/StreamViewModel.kt"
+source = vm.read_text()
+anchor = "    private val voiceCommandManager = VoiceCommandManager(application)\n"
+source = patch_once(vm, source, anchor, anchor + f"""    private val micGate = {voice_package}.MicModeGate(application) {{ message -> micModeLost(message) }}
+""")
+anchor = "            // Voice commands always start with the mic\n"
+source = patch_once(vm, source, anchor, """            micGate.acquire()?.let { message ->
+                _uiState.update { it.copy(errorMessage = message) }
+                return
+            }
+""" + anchor)
+anchor = "        val started = audioStreamManager.startRecording { audioChunk ->\n"
+source = patch_once(vm, source, anchor, """        micGate.acquire()?.let { message ->
+            _uiState.update { it.copy(errorMessage = message) }
+            return
+        }
+""" + anchor)
+anchor = '            _uiState.update { it.copy(errorMessage = "Failed to start audio recording") }\n'
+source = patch_once(vm, source, anchor, anchor + "            micGate.release()\n")
+anchor = "    fun stopAudioStreaming() {\n"
+source = patch_once(vm, source, anchor, anchor + "        micGate.release()\n")
+anchor = "    private fun stopVoiceCommands() {\n"
+source = patch_once(vm, source, anchor, """    /** External microphone use (e.g. a phone call) took the mic: turn the non-resumable mic mode off. */
+    private fun micModeLost(message: String) {
+        if (_uiState.value.isAudioStreaming || _uiState.value.isVoiceListening) {
+            stopVoiceCommands()
+            audioStreamManager.stopRecording()
+            if (wearablesViewModel.serverRepository.isConnected()) {
+                wearablesViewModel.serverRepository.sendAudioStop()
+            }
+            _uiState.update { it.copy(isAudioStreaming = false, statusMessage = "Microphone off", errorMessage = message) }
+        }
+        micGate.release()
+    }
+
+""" + anchor + "        micGate.release()\n")
+vm.write_text(source)
+
+# Observe calls and capture silencing while the activity is in the foreground; mic users add their own holds.
+activity = base / "MainActivity.kt"
+source = activity.read_text()
+anchor = "    override fun onStart() {\n        super.onStart()\n"
+source = patch_once(activity, source, anchor, f"""    override fun onStop() {{
+        {voice_package}.MicrophoneArbiter.release({voice_package}.MicrophoneArbiter.HOLD_FOREGROUND)
+        super.onStop()
+    }}
+
+""" + anchor + f"        {voice_package}.MicrophoneArbiter.hold(this, {voice_package}.MicrophoneArbiter.HOLD_FOREGROUND)\n")
+activity.write_text(source)
+
+# TextToSpeechManager sets MODE_IN_COMMUNICATION and a communication device at init and never restores them.
+# Restore both on cleanup (not per utterance: that would re-negotiate SCO for every phrase), and do not
+# apply routing if initialization completes after cleanup.
+tts = base / "audio/TextToSpeechManager.kt"
+source = tts.read_text()
+anchor = "    private var isInitialized = false\n"
+source = patch_once(tts, source, anchor, anchor + "    private var previousAudioMode: Int? = null\n")
+anchor = "    private fun routeAudioToBluetooth() {\n"
+source = patch_once(tts, source, anchor, anchor + "        if (tts == null) return\n")
+anchor = "            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION\n"
+source = patch_once(tts, source, anchor, "            if (previousAudioMode == null) previousAudioMode = audioManager.mode\n" + anchor)
+anchor = "        tts?.shutdown()\n        tts = null\n        isInitialized = false\n"
+source = patch_once(tts, source, anchor, anchor + """        previousAudioMode?.let { mode ->
+            previousAudioMode = null
+            try {
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                // Only undo our own mode; never touch a call that is in progress.
+                if (audioManager.mode == AudioManager.MODE_IN_COMMUNICATION) {
+                    audioManager.clearCommunicationDevice()
+                    audioManager.mode = mode
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error restoring audio mode: ${e.message}")
+            }
+        }
+""")
+tts.write_text(source)
