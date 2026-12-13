@@ -38,18 +38,44 @@ fn full_set(overrides: Value) -> Value {
 
 #[tokio::test]
 async fn garage_requires_token_and_configured_channel() {
-    let app = env_app(&[]);
-    let reply = send(
-        &app,
-        Method::GET,
-        "/garage",
-        Body::empty(),
-        &[("authorization", "Bearer wrong")],
-    )
-    .await;
-    assert_error(&reply, 401, "Unauthorized");
+    use axum::http::{header, Request};
+    use tower::ServiceExt;
+    let fake = Fake::start().await;
+    let app = fake.app();
+    fake.set("*", reply_json(200, json!({"deleted": true})));
+    let paths = [
+        (Method::GET, "/garage".to_string()),
+        (Method::GET, format!("/garage/{PROFILE}")),
+        (Method::GET, "/garage/nope".to_string()),
+        (Method::POST, "/garage/active".to_string()),
+        (Method::DELETE, format!("/garage/{PROFILE}?confirm=true")),
+        (Method::GET, "/parts".to_string()),
+        (Method::GET, format!("/parts/{PROFILE}")),
+        (Method::DELETE, format!("/parts/{PROFILE}?confirm=true")),
+    ];
+    for (method, path) in paths {
+        for auth in [None, Some("Bearer wrong")] {
+            let mut request = Request::builder().method(method.clone()).uri(&path);
+            if let Some(auth) = auth {
+                request = request.header(header::AUTHORIZATION, auth);
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::from("{\"id\":null}")).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+    }
+    assert!(fake.seen().is_empty(), "channel must not be contacted");
+    let unconfigured = env_app(&[]);
     assert_error(
-        &get_(&app, "/garage").await,
+        &get_(&unconfigured, "/garage").await,
+        503,
+        "Claude channel not configured",
+    );
+    assert_error(
+        &get_(&unconfigured, "/parts").await,
         503,
         "Claude channel not configured",
     );
@@ -156,7 +182,10 @@ async fn garage_set_active_rules() {
         assert_eq!(reply.json, json!({ "active_id": value }));
         assert!(no_store(&reply));
         let seen = fake.seen().pop().unwrap();
-        assert_eq!((seen.method.as_str(), seen.path.as_str()), ("POST", "/garage/active"));
+        assert_eq!(
+            (seen.method.as_str(), seen.path.as_str()),
+            ("POST", "/garage/active")
+        );
         assert_eq!(
             serde_json::from_slice::<Value>(&seen.body).unwrap(),
             json!({ "id": value })
@@ -186,7 +215,10 @@ async fn garage_set_active_rules() {
     .await;
     assert_error(&big, 413, "Request too large");
     // A channel that answers with another id is rejected.
-    fake.set("/garage/active", reply_json(200, json!({"active_id": null})));
+    fake.set(
+        "/garage/active",
+        reply_json(200, json!({"active_id": null})),
+    );
     assert_error(
         &post_json(&app, "/garage/active", json!({ "id": PROFILE })).await,
         502,
@@ -211,7 +243,8 @@ async fn deletes_require_confirmation_before_the_channel() {
             .await;
             assert_error(&reply, 422, "Explicit confirmation required");
         }
-        assert!(fake.seen().is_empty());
+        let before = fake.seen().len();
+        assert_eq!(before, if prefix == "/garage" { 0 } else { 1 });
         let reply = send(
             &app,
             Method::DELETE,
@@ -321,6 +354,7 @@ fn url_check_matches_python() {
         "https://bücher.de/katalog",
         "https://example.com%25zone/",
         "https://a.b",
+        "https://shop.example.com/a[1]?b=[2]",
     ] {
         assert!(is_public_https_url(good), "{good}");
     }

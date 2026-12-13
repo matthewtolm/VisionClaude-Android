@@ -176,7 +176,8 @@ async fn garage_set_active(
 ) -> Result<Response> {
     state.authorize(&headers)?;
     let body = read_body(body, MAX_ACTIVE_BODY, "Request too large").await?;
-    let id = active_request(&body).ok_or_else(|| ApiError::unprocessable("Invalid active profile"))?;
+    let id =
+        active_request(&body).ok_or_else(|| ApiError::unprocessable("Invalid active profile"))?;
     let payload = serde_json::to_vec(&json!({ "id": id })).expect("serializable");
     let result = state
         .channel
@@ -348,8 +349,7 @@ fn py_isprintable(c: char) -> bool {
 /// Python `str.isdigit()` (non-empty, every character a digit).
 fn py_isdigit(s: &str) -> bool {
     !s.is_empty()
-        && s
-            .chars()
+        && s.chars()
             .all(|c| unicode_tables::contains(unicode_tables::PY_DIGIT, c))
 }
 
@@ -377,9 +377,8 @@ fn is_ipv4(host: &str) -> bool {
 /// the first `/`, `?` or `#`, the NFKC netloc check, `hostname`
 /// lowercasing outside a `%` zone, and port parsing).
 ///
-/// Deliberate difference: Python accepts a bracketed IPvFuture literal such as
-/// `https://[v1.example.com]/` (it is not an `ipaddress` value and contains a
-/// dot); that is an IP literal, so every bracketed host is refused here.
+/// Every bracketed host (IPv6 or IPvFuture such as `[v1.example.com]`) is an
+/// IP literal and is refused, as in Python and the channel.
 pub fn is_public_https_url(value: &str) -> bool {
     let length = pycompat::py_len(value);
     if length == 0
