@@ -327,6 +327,14 @@ def delete_recording(identifier: uuid.UUID, confirm: bool = False):
         merge_lock.release()
 
 
+def channel_base():
+    """Loopback-only channel origin; the port is configurable for local contract tests."""
+    raw = os.environ.get("VISIONCLAUDE_CHANNEL_PORT", "18790")
+    if not raw.isdigit() or not 1024 <= int(raw) <= 65535:
+        raise HTTPException(503, "Claude channel not configured")
+    return "http://127.0.0.1:" + str(int(raw))
+
+
 @app.get("/claude/status", dependencies=[Depends(auth)])
 def claude_status():
     import urllib.request
@@ -334,7 +342,7 @@ def claude_status():
     available = False
     if len(token) >= 32:
         try:
-            request = urllib.request.Request("http://127.0.0.1:18790/health",
+            request = urllib.request.Request(channel_base() + "/health",
                 headers={"Authorization": "Bearer " + token})
             class NoRedirect(urllib.request.HTTPRedirectHandler):
                 def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -343,7 +351,7 @@ def claude_status():
             with opener.open(request, timeout=3) as response:
                 data = json.loads(response.read(8193))
                 available = data.get("service") == "visionclaude-channel" and data.get("version") == 1 and data.get("mcp_initialized") is True
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, TypeError, AttributeError, HTTPException):
             pass
     return {"channel_available": available, "account_status": "unverified"}
 
@@ -358,7 +366,7 @@ def channel_request(path, method="GET", payload=None):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             return None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    req = urllib.request.Request("http://127.0.0.1:18790" + path,
+    req = urllib.request.Request(channel_base() + path,
         data=payload, method=method,
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     try:
