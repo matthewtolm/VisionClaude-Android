@@ -156,10 +156,10 @@ class AndroidMicrophoneObserver(
             focusRequest = null
             main.removeCallbacks(endSilenced)
             silencedFlagged = false
-            // Without observation we cannot keep reporting external use; a later start() re-reads the state.
+            // Fail closed: an ongoing call or communication session stays recorded because we can no longer
+            // observe it ending. A later start() re-reads the audio mode and clears it if the call is over.
+            // Focus and silencing state belong to our own (now released) focus/captures, so they are cleared.
             for (use in listOf(
-                ExternalMicUse.PHONE_CALL,
-                ExternalMicUse.COMMUNICATION_SESSION,
                 ExternalMicUse.AUDIO_FOCUS_TRANSIENT_LOSS,
                 ExternalMicUse.CAPTURE_SILENCED
             )) ownership.externalEnded(use)
