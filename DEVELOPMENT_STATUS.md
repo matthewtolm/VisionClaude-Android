@@ -55,5 +55,12 @@ Unverified: Rust document/garage/parts routes on a device or in a container; Rus
 ## Batch 5 (branch dev/batch5)
 - PR #4 (batch 4) merged to main as f8c07a3 (Backend CI and Rust CI green on ce101df).
 - Owner decision 2026-12-13 (Phase 14): writes/resets/actuation in scope with per-action on-phone confirmation and safeguards (docs/mechanical-service-assistant.md); heavy-duty J1939/J1708 required. Adapter choice still pending. PROJECT_REQUIREMENTS.md updated (previously read-only).
-- Merged into batch 5: Rust garage/parts/documents routes (Batch 4b below; Rust CI and Backend CI green on d163c6f). In progress (agent): Bergamot feasibility (dev/batch4-translation).
+- Merged into batch 5: Rust garage/parts/documents routes (Batch 4b below; Rust CI and Backend CI green on d163c6f). Bergamot feasibility (dev/batch4-translation) also merged: conditional go pending a device test.
 - Phase 14 core (adapter-independent): J1939/J1587/ISO-TP/UDS decoding and the write gate (docs/vehicle-diagnostics.md). DiagnosticsChecks 93/0 locally. No adapter, UI or vehicle test. Adapter research: docs/diagnostic-adapters.md (NEXIQ Blue-Link 2 pending SDK confirmation from the vendor).
+
+## Batch 4 translation feasibility (branch dev/batch4-translation)
+- Phase 16: `scripts/build_translation_native.sh` builds Mozilla Bergamot (mozilla/translations 69c16b73, v0.6.0) from pinned sources (unused submodules never cloned; PCRE2 tarball SHA-256 pinned). Android arm64-v8a `libvc_bergamot.so` 8.4 MB (NDK r27c, 16 KB-aligned); host build for JVM checks.
+- Kotlin: `TranslationCore.kt` (pinned registry models ru-en, en-ru, uk-en, en-uk with SHA-256 of .gz and content; ru<->uk pivots via English; 2,000-char cap; gzip install capped at pinned size), `TranslationModelStore.kt` (explicit download, same rules as wake models), `BergamotNative.kt` (degrades to "not included in this build" without the .so). Not wired into UI; no .so in APKs yet.
+Local evidence (PC only): TranslationChecks 111/0 with real models and host JNI (100/0 without); host smoke translations 5-475 ms per sentence incl. warm-up (i5-10300H); arm64 smoke binary under qemu-aarch64 gives correct translations; real `TranslationModelStore` download of uk-en from Mozilla's bucket verified (stub Context). All 12 model files match the bucket MD5 and registry hashes.
+Android CI run 49126704000 compiled the new Kotlin files and built the debug APK (without the .so). Unverified: anything on a phone (latency, memory, thermal), Gradle packaging of the .so, translation quality beyond a few sentences.
+Next: device latency/memory test (go/no-go vs ML Kit), CI job to build/package the .so, model management UI and text translation dialog.
