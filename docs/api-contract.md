@@ -42,7 +42,7 @@ Channel at `http://127.0.0.1:18790`, `Authorization: Bearer <VISIONCLAUDE_CHANNE
 - Usage suspension: `~/.visionclaude/usage.suspended` marker; missing/insecure state directory = suspended (fail closed).
 
 ## WebSocket `/ws/media`
-- Auth via Bearer header; failure → close 1008. Second concurrent connection → close 1013.
+- Auth via Bearer header. Both refusals happen before the handshake is accepted, so clients see an HTTP 403 handshake response, not a close frame: wrong or missing token (Python calls close(1008) pre-accept; uvicorn turns that into 403), and a second concurrent connection (close(1013) pre-accept, also 403). Rust answers 403 directly; the contract harness checks both.
 - Server first sends `{"type":"ready","version":1,"recording_versions":[1,2]}`.
 - 30 s receive idle timeout → close 1008 (client pings `{"type":"ping"}` → `{"type":"pong"}`).
 - Text frames ≤1024 chars, JSON object. Unknown command or invalid field → close 1008.
