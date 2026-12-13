@@ -47,7 +47,7 @@ pub fn thumbnail_size(width: u32, height: u32, max_w: u32, max_h: u32) -> Option
 
 /// Returns the normalized JPEG bytes, or `None` for "Invalid JPEG".
 pub fn normalize(data: &[u8]) -> Option<Vec<u8>> {
-    let (image, orientation) = decode_strict(data)?;
+    let (image, orientation) = decode_strict(data, MAX_PIXELS)?;
     let mut image = image;
     image.apply_orientation(orientation);
     let mut rgb = image.into_rgb8();
@@ -65,8 +65,9 @@ pub fn normalize(data: &[u8]) -> Option<Vec<u8>> {
 /// that end before the EOI marker ("image file is truncated"), so this uses
 /// zune-jpeg in strict mode and additionally requires an EOI marker after the
 /// first SOS. The pixel limit is checked from the frame header before any
-/// pixel data is decoded.
-fn decode_strict(data: &[u8]) -> Option<(DynamicImage, Orientation)> {
+/// pixel data is decoded. Shared by `/claude/vision`, `/photos` and the
+/// WebSocket frame validator, each with its own pixel limit.
+pub fn decode_strict(data: &[u8], max_pixels: u64) -> Option<(DynamicImage, Orientation)> {
     // Pillow's JPEG plugin only accepts the SOI marker followed by a marker byte.
     if !data.starts_with(b"\xff\xd8\xff") {
         return None;
@@ -78,7 +79,7 @@ fn decode_strict(data: &[u8]) -> Option<(DynamicImage, Orientation)> {
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
     decoder.decode_headers().ok()?;
     let (width, height) = decoder.dimensions()?;
-    if (width as u64) * (height as u64) > MAX_PIXELS {
+    if (width as u64) * (height as u64) > max_pixels {
         return None;
     }
     let luma = decoder.input_colorspace()? == ColorSpace::Luma;
