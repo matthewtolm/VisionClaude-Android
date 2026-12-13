@@ -49,3 +49,4 @@ Unverified: Rust with real Android/glasses, TLS/WSS behind a proxy, long recordi
 - PR #4 (batch 4) merged to main as f8c07a3 (Backend CI and Rust CI green on ce101df).
 - Owner decision 2026-12-13 (Phase 14): writes/resets/actuation in scope with per-action on-phone confirmation and safeguards (docs/mechanical-service-assistant.md); heavy-duty J1939/J1708 required. Adapter choice still pending. PROJECT_REQUIREMENTS.md updated (previously read-only).
 - In progress (agents): Rust garage/parts/documents routes (dev/batch4-rust-routes); Bergamot host/Android build feasibility (dev/batch4-translation).
+- Phase 14 core (adapter-independent): J1939/J1587/ISO-TP/UDS decoding and the write gate (docs/vehicle-diagnostics.md). DiagnosticsChecks 93/0 locally. No adapter, UI or vehicle test. Adapter research: docs/diagnostic-adapters.md (NEXIQ Blue-Link 2 pending SDK confirmation from the vendor).
