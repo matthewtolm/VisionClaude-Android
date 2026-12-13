@@ -38,3 +38,9 @@ Next: Rust media WSS/recording/storage port (8A steps 5–6); route existing mic
 Local evidence: bun test 94 pass; media unittest 66 OK; channel unittest OK; WakeChecks 78/0 and VoiceCoreChecks 65/0 (agent, kotlinc); Android CI compiles the full app with the wake dependencies (fb59fac).
 Unverified: all hardware (wake accuracy, battery, glasses mic, Hey Meta coexistence), live Claude use of the new tools, Docker extraction limits, real manuals and listings.
 Next: Rust media/recording port (agent in progress), Rust garage/parts/documents routes, Phase 16 Bergamot Android feasibility, Phase 14 after owner answers.
+
+## Batch 4 (branch dev/batch4)
+- Phase 8A steps 5–7: Rust media HTTP routes, /ws/media recorder (v1/v2, audio), storage, FFmpeg merge/thumbnails; capabilities now advertise recording_versions [1,2] and audio. Contract harness 410 scenarios (225 gateway, 148 media HTTP, 35 media flows, 2 cross-backend storage checks) passes --strict locally and in Rust CI with FFmpeg. Local-only numbers (not benchmarks): one 300-frame session Python ≈1.0 s / 54 MiB RSS, Rust ≈1.9 s / 8–9 MiB RSS.
+- Python fixes found by the harness: malformed manifests/markers no longer cause 500s; oversized frame headers close with 1008 (media/test_invalid_manifests.py). Starlette multi-range limitation remains.
+- docs/api-contract.md: WebSocket refusals are HTTP 403 handshake responses.
+Unverified: Rust with real Android/glasses, TLS/WSS behind a proxy, long recordings, disk exhaustion in practice, load. Rust sends no WebSocket keepalive pings (uvicorn does).

@@ -1,19 +1,28 @@
 mod channel;
 mod error;
+mod files;
 mod gateway;
+mod media;
+mod photo;
+mod process;
 mod pycompat;
+mod recorder;
+mod timeline;
+mod transport;
 mod vision;
 
 use axum::{
     extract::State,
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{any, get},
     Json, Router,
 };
 use channel::{ChannelClient, EnvSource};
 use error::ApiError;
+use media::MediaState;
 use serde_json::json;
+use std::path::PathBuf;
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 
@@ -21,6 +30,7 @@ use subtle::ConstantTimeEq;
 pub struct AppState {
     token: Arc<str>,
     channel: ChannelClient,
+    media: Arc<MediaState>,
 }
 
 impl AppState {
@@ -47,14 +57,16 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> Resp
     if let Err(error) = state.authorize(&headers) {
         return error.into_response();
     }
-    // Deliberately do not advertise recording support before implementation.
+    // Recording v1/v2 and audio are advertised now that the media stack passes
+    // the cross-backend contract harness; `experimental` stays until the
+    // default backend is switched.
     (
         [(header::CACHE_CONTROL, "no-store")],
         Json(json!({
             "service": "visionclaude-media",
             "api_version": 1,
-            "recording_versions": [],
-            "audio": false,
+            "recording_versions": [1, 2],
+            "audio": true,
             "experimental": true,
             "claude_gateway": true
         })),
@@ -62,24 +74,99 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> Resp
         .into_response()
 }
 
-async fn not_found() -> ApiError {
-    ApiError::new(StatusCode::NOT_FOUND, "Not Found")
+/// Every route pattern, for Starlette's `redirect_slashes` emulation.
+const ROUTES: &[&str] = &[
+    "/health",
+    "/capabilities",
+    "/ws/media",
+    "/claude/status",
+    "/claude/messages",
+    "/claude/vision",
+    "/claude/replies/{identifier}",
+    "/claude/replies/{identifier}/ack",
+    "/claude/sessions",
+    "/claude/active-session",
+    "/claude/usage",
+    "/photos",
+    "/photos/{identifier}",
+    "/videos/{identifier}",
+    "/videos/{identifier}/thumbnail",
+    "/recordings",
+    "/recordings/{identifier}",
+    "/recordings/{identifier}/merge",
+    "/storage",
+    "/storage/cleanup-merged",
+];
+
+/// Starlette path matching: a `{param}` matches one non-empty segment.
+fn route_matches(path: &str) -> bool {
+    ROUTES.iter().any(|pattern| {
+        let (a, b): (Vec<&str>, Vec<&str>) =
+            (pattern.split('/').collect(), path.split('/').collect());
+        a.len() == b.len()
+            && a.iter().zip(&b).all(|(p, s)| {
+                if p.starts_with('{') {
+                    !s.is_empty()
+                } else {
+                    p == s
+                }
+            })
+    })
+}
+
+/// Unrouted request. Like Starlette (`redirect_slashes=True`), a path with a
+/// trailing slash that matches a route without it (for any method) is
+/// redirected with 307 to the absolute URL built from the Host header.
+async fn not_found(headers: HeaderMap, uri: axum::http::Uri) -> axum::response::Response {
+    let path = uri.path();
+    if path != "/" && path.ends_with('/') && route_matches(&path[..path.len() - 1]) {
+        if let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) {
+            let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+            let location = format!("http://{host}{}{query}", &path[..path.len() - 1]);
+            if let Ok(location) = axum::http::HeaderValue::from_str(&location) {
+                return (
+                    StatusCode::TEMPORARY_REDIRECT,
+                    [(header::LOCATION, location)],
+                )
+                    .into_response();
+            }
+        }
+    }
+    ApiError::new(StatusCode::NOT_FOUND, "Not Found").into_response()
 }
 
 async fn method_not_allowed() -> ApiError {
     ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")
 }
 
+/// `MEDIA_DIRECTORY` (default `media-data`, relative to the working
+/// directory), read once at startup like Python's module-level `ROOT`.
+fn media_root(env: &EnvSource) -> PathBuf {
+    match env("MEDIA_DIRECTORY") {
+        None => PathBuf::from("media-data"),
+        Some(raw) if raw.is_empty() => PathBuf::from("."),
+        Some(raw) => PathBuf::from(raw),
+    }
+}
+
 fn app_with_env(token: String, env: EnvSource) -> Router {
+    let media = MediaState::new(media_root(&env));
+    app_with_media(token, env, media)
+}
+
+fn app_with_media(token: String, env: EnvSource, media: MediaState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/capabilities", get(capabilities))
+        .route("/ws/media", any(transport::media_socket))
         .merge(gateway::routes())
+        .merge(media::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(AppState {
             token: Arc::from(token),
             channel: ChannelClient::new(env),
+            media: Arc::new(media),
         })
 }
 
@@ -167,8 +254,9 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = to_bytes(response.into_body(), 2048).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(value["recording_versions"], json!([]));
-        assert_eq!(value["audio"], json!(false));
+        assert_eq!(value["recording_versions"], json!([1, 2]));
+        assert_eq!(value["audio"], json!(true));
+        assert_eq!(value["experimental"], json!(true));
         assert_eq!(value["claude_gateway"], json!(true));
     }
 

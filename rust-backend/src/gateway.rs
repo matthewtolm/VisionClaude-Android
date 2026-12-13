@@ -37,13 +37,13 @@ pub fn routes() -> Router<AppState> {
         .route("/claude/usage", get(usage))
 }
 
-fn no_store(value: Value) -> Response {
+pub(crate) fn no_store(value: Value) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 
 /// Starlette's `{identifier}` never matches an empty segment: such paths are
 /// unrouted (404, before authentication) rather than invalid UUIDs.
-fn route_segment(raw: &str) -> Result<()> {
+pub(crate) fn route_segment(raw: &str) -> Result<()> {
     if raw.is_empty() {
         Err(ApiError::new(StatusCode::NOT_FOUND, "Not Found"))
     } else {
@@ -51,7 +51,7 @@ fn route_segment(raw: &str) -> Result<()> {
     }
 }
 
-fn path_uuid(raw: &str) -> Result<String> {
+pub(crate) fn path_uuid(raw: &str) -> Result<String> {
     uuid::Uuid::parse_str(raw)
         .map(|id| id.hyphenated().to_string())
         .map_err(|e| ApiError::invalid_path_uuid(raw, &e))
@@ -68,11 +68,11 @@ fn channel_identifier(result: &Map<String, Value>) -> Result<Value> {
 }
 
 /// Starlette decodes header values as Latin-1.
-fn latin1(bytes: &[u8]) -> String {
+pub(crate) fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| char::from(b)).collect()
 }
 
-async fn read_body(body: Body, limit: usize, too_large: &str) -> Result<Bytes> {
+pub(crate) async fn read_body(body: Body, limit: usize, too_large: &str) -> Result<Bytes> {
     match Limited::new(body, limit).collect().await {
         Ok(collected) => Ok(collected.to_bytes()),
         Err(e) if e.downcast_ref::<LengthLimitError>().is_some() => {

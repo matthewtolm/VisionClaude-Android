@@ -179,7 +179,7 @@ def list_recordings(limit: int = 50, offset: int = 0):
                     segments.append({"id": sid, "bytes": video.stat().st_size})
             results.append({"id": identifier, "status": session["status"],
                             "updated_ms": modified // 1000000, "segments": segments})
-        except (ValueError, OSError, KeyError, TypeError):
+        except (ValueError, OSError, KeyError, TypeError, AttributeError):
             continue
     return {"recordings": results, "next_offset": offset + limit if offset + limit < len(entries) else None}
 
@@ -270,7 +270,7 @@ def cleanup_merged(confirm: bool = False):
                 removed += 1
                 reclaimed += stat.st_size
                 marker.unlink(missing_ok=True)
-            except (OSError, ValueError, KeyError, TypeError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 skipped += 1
         return {"removed": removed, "reclaimed_bytes": reclaimed, "skipped": skipped}
     finally:
@@ -311,7 +311,7 @@ def delete_recording(identifier: uuid.UUID, confirm: bool = False):
             paths = [directory / (sid + ".mp4") for sid in ids]
             if any(p.is_symlink() for p in paths):
                 raise ValueError("Invalid segment path")
-        except (ValueError, KeyError, TypeError, OSError):
+        except (ValueError, KeyError, TypeError, OSError, AttributeError):
             raise HTTPException(409, "Unable to validate recording")
         removed = 0
         try:

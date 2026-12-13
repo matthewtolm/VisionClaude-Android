@@ -10,7 +10,7 @@ Status snapshot at handover; see DEVELOPMENT_STATUS.md for evidence. Implemented
 |6|Camera visual intelligence|Partial, live runtime unverified|
 |7|Persistent named conversations|Partial, safe switching unfinished; catalog regex bug fixed 2026-12-12|
 |8|Subscription usage/spending protection|Local protections implemented 2026-12-12: persistent minute/hour/day ledger, suspension reasons, fail-closed state, truthful usage status. Pending: live provider-exhaustion detection on a real account, large-job admission (with Phases 11/15)|
-|8A|Rust backend migration|Steps 1–4 done (inventory, locked CI, health/capabilities, Claude gateway + usage with parity harness). Next: media WSS, recording, storage, FFmpeg (steps 5–6)|
+|8A|Rust backend migration|Steps 1–7 done 2026-12-13: Claude gateway, media HTTP, recording WebSocket, storage, FFmpeg merge; 410-scenario Python/Rust harness passes --strict in CI. Python stays primary until hardware/production validation. Next: garage/parts/documents routes|
 |9|Multilingual Hey Claude, coexist Hey Meta|Implemented 2026-12-13, not hardware-validated: en (sherpa-onnx) + ru/uk (Vosk) wake listener, mic arbiter routing, Voice dialog. Synthetic tests en 8/8, ru 8/8, uk 12/13. Pending: owner hardware test (accuracy, battery, glasses mic, Hey Meta)|
 |10|Visual parts search and shopping|Implemented 2026-12-13: parts_report tool, store, routes, Android dialog. Live Claude/listings unverified; Rust routes pending|
 |11|Electrical/electronic diagnostics|Planned|
