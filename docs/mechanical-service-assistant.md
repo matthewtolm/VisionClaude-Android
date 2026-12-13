@@ -23,4 +23,4 @@ Owner decision 2026-12-13: Phase 14 covers OBD-II/CAN and heavy-duty J1939 and J
 - Every operation is logged in the repair history (before/after values or freeze-frame where readable, timestamps, confirmation); fault codes are read and saved before any clear.
 - Out of scope: emissions-control, immobilizer/security-access, odometer and safety-system defeat or tampering; ECU firmware reflashing is deferred to a separate owner decision.
 - Read-only operation remains the default mode; write mode is an explicit per-session switch.
-Adapter hardware choice is pending owner decision. Nothing is hardware-validated.
+Adapter hardware choice is pending owner decision (research: docs/diagnostic-adapters.md). Nothing is hardware-validated.
