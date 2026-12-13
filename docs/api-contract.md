@@ -60,3 +60,22 @@ Channel at `http://127.0.0.1:18790`, `Authorization: Bearer <VISIONCLAUDE_CHANNE
 - Single-user: one WebSocket per process, global merge lock, no tenant scoping.
 - `{"detail"}` error bodies are FastAPI-specific; Rust should emit the same shape for compatibility.
 - Channel request budgets are in-memory (reset on restart) — Phase 8 persistent accounting pending.
+
+## Batch 2 contract additions (2026-12-12)
+All additions are additive; the Android client ignores unknown fields.
+
+### Channel port
+Both gateways read `VISIONCLAUDE_CHANNEL_PORT` (integer 1024–65535, default 18790). The host is always `127.0.0.1`. An invalid value makes Claude endpoints return 503 and `/claude/status` report `channel_available:false`.
+
+### Channel `GET /health` new fields
+- `usage_suspension_reason`: `null` when not suspended, otherwise one of `"operator"`, `"provider_exhausted"`, `"invalid_state"`. `usage_suspended` stays authoritative and is `true` whenever the reason is non-null.
+- `usage_suspension_reset_at`: `null` or an ISO-8601 UTC string recorded with a `provider_exhausted` suspension. It is reported by the operator or launcher, not verified provider telemetry, and never resumes admission automatically.
+- `local_budget`: `{"persistent": bool, "windows": [W, W, W]}` with `W = {"window": "minute"|"hour"|"day", "seconds": 60|3600|86400, "requests": int, "request_limit": int, "images": int, "image_limit": int}`, in that order. These are local admission counts only, not provider quota.
+
+### Gateway `GET /claude/usage` (both backends)
+```
+{"suspended": bool, "suspension_reason": null|"operator"|"provider_exhausted"|"invalid_state",
+ "suspension_reset_at": null|string, "billing_verified": false, "remaining_percent": null,
+ "reset_at": null, "local_budget": <validated copy of the channel's local_budget, or null if absent>}
+```
+`reset_at` and `remaining_percent` stay `null`: they are reserved for provider-reported telemetry, and none is available. The gateway returns 502 when `suspended` is not a bool, when the reason is outside the enum, or when the reason is inconsistent with `suspended`, or when `local_budget` is present but malformed (wrong window order or names, negative or non-integer counts, more than 100000, or an image limit above the request limit).

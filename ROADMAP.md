@@ -6,15 +6,15 @@ Status snapshot at handover; see DEVELOPMENT_STATUS.md for evidence. Implemented
 |2|Named remote server connectivity|Implemented, CI tested|
 |3|Video/audio segmented recording|Implemented, further hardware tests needed|
 |4|Gallery/storage/playback/merge|Implemented, further hardware tests needed|
-|5|Claude Code MCP gateway|Partial, live runtime unverified|
+|5|Claude Code MCP gateway|Partial, live runtime unverified. Rust gateway routes at parity with Python (225-scenario contract harness, 2026-12-12)|
 |6|Camera visual intelligence|Partial, live runtime unverified|
 |7|Persistent named conversations|Partial, safe switching unfinished; catalog regex bug fixed 2026-12-12|
-|8|Subscription usage/spending protection|Partial|
-|8A|Rust backend migration|Initial crate; lockfile/fmt/locked CI and contract inventory added 2026-12-12 (CI pending push)|
-|9|Multilingual Hey Claude, coexist Hey Meta|Planned|
+|8|Subscription usage/spending protection|Local protections implemented 2026-12-12: persistent minute/hour/day ledger, suspension reasons, fail-closed state, truthful usage status. Pending: live provider-exhaustion detection on a real account, large-job admission (with Phases 11/15)|
+|8A|Rust backend migration|Steps 1–4 done (inventory, locked CI, health/capabilities, Claude gateway + usage with parity harness). Next: media WSS, recording, storage, FFmpeg (steps 5–6)|
+|9|Multilingual Hey Claude, coexist Hey Meta|Foundation 2026-12-12: mic ownership, route monitor, voice/language settings, push-to-talk STT/TTS (not wired to UI; no wake word; hardware untested). Decision pending: wake-word engine|
 |10|Visual parts search and shopping|Planned|
 |11|Electrical/electronic diagnostics|Planned|
-|12|Universal vehicle/equipment garage|Planned|
+|12|Universal vehicle/equipment garage|Foundation 2026-12-12: profiles with per-value source, VIN structural inspection, opt-in NHTSA vPIC decode (owner-approved), vindecoderz manual link. Pending: Android UI, gateway endpoints|
 |13|Mechanical service, torque, procedures|Planned|
 |14|Vehicle diagnostics/read-only adapters|Planned|
 |15|Multilingual documentation/full PDF translation|Planned|

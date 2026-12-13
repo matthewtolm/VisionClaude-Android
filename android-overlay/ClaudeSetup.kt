@@ -26,6 +26,7 @@ fun ClaudeSetupDialog(onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var usage by remember { mutableStateOf("Not checked") }
     var usageBusy by remember { mutableStateOf(false) }
+    var localBudget by remember { mutableStateOf("Not checked") }
     AlertDialog(onDismissRequest = onClose, title = { Text("Claude Code setup") },
         text = {
             Column(modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -39,7 +40,8 @@ fun ClaudeSetupDialog(onClose: () -> Unit) {
                 Text("Usage and spending protection", style = MaterialTheme.typography.titleMedium)
                 Text("Additional Claude spending target: \$0 (not verified)")
                 Text("Usage suspension: " + usage)
-                Text("Remaining allowance and reset time: unknown")
+                Text("Remaining allowance: unknown (no provider telemetry)")
+                Text("Local request limits (this server, not your Claude quota): " + localBudget)
                 Text("Disable extra usage and automatic reload in your Claude account.")
                 TextButton(enabled = profile != null && !usageBusy, onClick = {
                     val selected = profile ?: return@TextButton
@@ -50,10 +52,14 @@ fun ClaudeSetupDialog(onClose: () -> Unit) {
                             val token = withContext(Dispatchers.IO) {
                                 ServerCredentials(context).load(selected.id) ?: error("Missing token")
                             }
-                            usage = if (ClaudeChatClient(selected, token).usageSuspended())
-                                "Suspended" else "Not suspended; billing not verified"
+                            val result = ClaudeChatClient(selected, token).usageStatus()
+                            usage = describeUsage(result)
+                            localBudget = describeLocalBudget(result)
                         } catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { usage = "Unknown; unable to verify" }
+                        catch (_: Exception) {
+                            usage = "Unknown; unable to verify"
+                            localBudget = "Unknown"
+                        }
                         finally { usageBusy = false }
                     }
                 }) { Text(if (usageBusy) "Checking usage..." else "Check usage protection") }
@@ -85,4 +91,22 @@ fun ClaudeSetupDialog(onClose: () -> Unit) {
                 }) { Text(if (busy) "Checking..." else "Check connection") }
             }
         }, confirmButton = { TextButton(onClick = onClose) { Text("Done") } })
+}
+
+
+internal fun describeUsage(status: ClaudeUsageStatus): String {
+    if (!status.suspended) return "Not suspended; billing not verified"
+    return when (status.reason) {
+        "provider_exhausted" -> "Suspended: Claude usage limit reached" +
+            (status.reportedResetAt?.let { "; reported reset $it (resume requires operator)" } ?: "; resume requires operator")
+        "operator" -> "Suspended by server operator"
+        "invalid_state" -> "Suspended: server usage state needs operator attention"
+        else -> "Suspended"
+    }
+}
+
+internal fun describeLocalBudget(status: ClaudeUsageStatus): String {
+    if (status.windows.isEmpty()) return "Not reported by server"
+    val counts = status.windows.joinToString(", ") { "${it.window} ${it.requests}/${it.requestLimit}" }
+    return counts + if (status.persistentBudget) "" else " (not persisted)"
 }

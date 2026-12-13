@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -39,3 +40,35 @@ class UsageLockTests(unittest.TestCase):
         root.mkdir(mode=0o700)
         (root / "usage.suspended").symlink_to(self.home / "missing")
         self.assertEqual(self.run_lock("status").stdout.strip(), "suspended")
+
+    def test_provider_exhaustion_marker(self):
+        result = self.run_lock("suspend", "--reason", "provider_exhausted", "--reset-at", "2026-12-13T05:00:00Z")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        marker = self.home / ".visionclaude" / "usage.suspended"
+        self.assertEqual(json.loads(marker.read_text()),
+                         {"reason": "provider_exhausted", "reset_at": "2026-12-13T05:00:00Z"})
+        self.assertEqual(marker.stat().st_mode & 0o777, 0o600)
+        # An existing suspension and its reason are preserved.
+        self.assertEqual(self.run_lock("suspend").returncode, 0)
+        self.assertEqual(json.loads(marker.read_text())["reason"], "provider_exhausted")
+
+    def test_operator_marker_stays_empty_for_compatibility(self):
+        self.assertEqual(self.run_lock("suspend").returncode, 0)
+        self.assertEqual((self.home / ".visionclaude" / "usage.suspended").read_text(), "")
+
+    def test_invalid_reset_time_rejected(self):
+        for args in (("--reset-at", "2026-12-13T05:00:00Z"),
+                     ("--reason", "provider_exhausted", "--reset-at", "tomorrow"),
+                     ("--reason", "provider_exhausted", "--reset-at", "2026-13-40T99:00:00Z")):
+            self.assertNotEqual(self.run_lock("suspend", *args).returncode, 0)
+        self.assertEqual(self.run_lock("status").stdout.strip(), "not_suspended")
+
+    def test_reset_budget_requires_confirmation(self):
+        root = self.home / ".visionclaude"
+        root.mkdir(mode=0o700)
+        ledger = root / "request-ledger.json"
+        ledger.write_text('{"version":1,"requests":[1],"images":[]}')
+        self.assertNotEqual(self.run_lock("reset-budget").returncode, 0)
+        self.assertTrue(ledger.exists())
+        self.assertEqual(self.run_lock("reset-budget", "--confirm").returncode, 0)
+        self.assertFalse(ledger.exists())
