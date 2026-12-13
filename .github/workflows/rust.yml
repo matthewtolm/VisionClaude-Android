@@ -1,0 +1,30 @@
+name: Rust CI
+on:
+  push:
+    paths:
+      - 'rust-backend/**'
+      - '.github/workflows/rust.yml'
+  pull_request:
+    paths:
+      - 'rust-backend/**'
+      - '.github/workflows/rust.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust-backend
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Test
+        run: cargo +stable test
+      - name: Lint
+        run: cargo +stable clippy --all-targets -- -D warnings
+      - name: Build release
+        run: cargo +stable build --release
