@@ -16,7 +16,7 @@ Status snapshot at handover; see DEVELOPMENT_STATUS.md for evidence. Implemented
 |11|Electrical/electronic diagnostics|Planned|
 |12|Universal vehicle/equipment garage|Implemented: profiles, VIN inspection, opt-in vPIC, gateway routes and Android Garage dialog (2026-12-13). Pending: Rust routes, hardware test|
 |13|Mechanical service, torque, procedures|Planned|
-|14|Vehicle diagnostics (OBD-II + heavy-duty J1939/J1708)|Planned; owner requested writes/resets/actuation — scope and adapter awaiting owner answers|
+|14|Vehicle diagnostics (OBD-II + heavy-duty J1939/J1708)|Planned. Owner decided 2026-12-13: writes/resets/actuation in scope (confirmed per action, see docs/mechanical-service-assistant.md); heavy-duty J1939/J1708 required. Adapter choice awaiting owner|
 |15|Multilingual documentation/full PDF translation|Document library foundation done 2026-12-13 (upload, extraction, search, page images); translation not started|
 |16|Real-time language translation|Planned; owner chose Firefox/Bergamot models (ML Kit fallback)|
 |17|YouTube/Kick/Twitch/custom RTMP streaming|Planned|

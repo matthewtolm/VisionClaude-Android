@@ -44,3 +44,8 @@ Next: Rust media/recording port (agent in progress), Rust garage/parts/documents
 - Python fixes found by the harness: malformed manifests/markers no longer cause 500s; oversized frame headers close with 1008 (media/test_invalid_manifests.py). Starlette multi-range limitation remains.
 - docs/api-contract.md: WebSocket refusals are HTTP 403 handshake responses.
 Unverified: Rust with real Android/glasses, TLS/WSS behind a proxy, long recordings, disk exhaustion in practice, load. Rust sends no WebSocket keepalive pings (uvicorn does).
+
+## Batch 5 (branch dev/batch5)
+- PR #4 (batch 4) merged to main as f8c07a3 (Backend CI and Rust CI green on ce101df).
+- Owner decision 2026-12-13 (Phase 14): writes/resets/actuation in scope with per-action on-phone confirmation and safeguards (docs/mechanical-service-assistant.md); heavy-duty J1939/J1708 required. Adapter choice still pending. PROJECT_REQUIREMENTS.md updated (previously read-only).
+- In progress (agents): Rust garage/parts/documents routes (dev/batch4-rust-routes); Bergamot host/Android build feasibility (dev/batch4-translation).
