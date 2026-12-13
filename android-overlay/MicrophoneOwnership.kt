@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * policy can be exercised on a plain JVM. Android observation (call mode, audio
  * focus, capture silencing) lives in MicrophoneOwnershipAndroid.kt.
  *
- * Not yet wired into existing screens. Not hardware validated.
+ * The process-wide instance is MicrophoneArbiter.ownership (MicrophoneArbiter.kt). Not hardware validated.
  */
 
 /** App-side users of the single phone/glasses microphone. */
@@ -20,13 +20,19 @@ enum class MicOwner {
     RECORDING_AUDIO,
     /** Live translation pipeline. Explicit user action. */
     LIVE_TRANSLATION,
-    /** Future local wake-word listener. Background, lowest priority. Not implemented. */
+    /**
+     * Upstream A11yGlass stream-screen microphone mode ("Start Audio"): continuous VoiceCommandManager
+     * recognition plus, when connected, AudioStreamManager PCM streaming to the A11yGlass processing server.
+     * Explicit user action. Not resumable: a suspension turns the mode off and the user must re-enable it.
+     */
+    MIC_MODE,
+    /** Local wake-phrase listener (WakeListenerService). Background, lowest priority. Not hardware-validated. */
     WAKE_LISTENER;
 
     val isExplicitUserAction: Boolean get() = this != WAKE_LISTENER
 
     /** Whether the owner may be handed the microphone back after a suspension. */
-    val resumable: Boolean get() = this != VOICE_QUERY
+    val resumable: Boolean get() = this != VOICE_QUERY && this != MIC_MODE
 }
 
 /** Observed use of the microphone or audio path by something outside this app. */
@@ -55,7 +61,9 @@ sealed class MicDenial {
     /** A recording owns the microphone; it is never silently stopped for a query. */
     data class RecordingActive(val requester: MicOwner) : MicDenial() {
         override val message: String
-            get() = "Recording is using the microphone. Stop recording audio first, or type the question instead."
+            get() = if (requester == MicOwner.VOICE_QUERY)
+                "Recording is using the microphone. Stop recording audio first, or type the question instead."
+            else "Recording is using the microphone. Stop recording audio first."
     }
 
     data class Busy(val holder: MicOwner, val requester: MicOwner) : MicDenial() {

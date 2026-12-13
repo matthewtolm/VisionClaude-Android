@@ -11,14 +11,14 @@ Status snapshot at handover; see DEVELOPMENT_STATUS.md for evidence. Implemented
 |7|Persistent named conversations|Partial, safe switching unfinished; catalog regex bug fixed 2026-12-12|
 |8|Subscription usage/spending protection|Local protections implemented 2026-12-12: persistent minute/hour/day ledger, suspension reasons, fail-closed state, truthful usage status. Pending: live provider-exhaustion detection on a real account, large-job admission (with Phases 11/15)|
 |8A|Rust backend migration|Steps 1–4 done (inventory, locked CI, health/capabilities, Claude gateway + usage with parity harness). Next: media WSS, recording, storage, FFmpeg (steps 5–6)|
-|9|Multilingual Hey Claude, coexist Hey Meta|Foundation 2026-12-12: mic ownership, route monitor, voice/language settings, push-to-talk STT/TTS (not wired to UI; no wake word; hardware untested). Decision pending: wake-word engine|
-|10|Visual parts search and shopping|Planned|
+|9|Multilingual Hey Claude, coexist Hey Meta|Implemented 2026-12-13, not hardware-validated: en (sherpa-onnx) + ru/uk (Vosk) wake listener, mic arbiter routing, Voice dialog. Synthetic tests en 8/8, ru 8/8, uk 12/13. Pending: owner hardware test (accuracy, battery, glasses mic, Hey Meta)|
+|10|Visual parts search and shopping|Implemented 2026-12-13: parts_report tool, store, routes, Android dialog. Live Claude/listings unverified; Rust routes pending|
 |11|Electrical/electronic diagnostics|Planned|
-|12|Universal vehicle/equipment garage|Foundation 2026-12-12: profiles with per-value source, VIN structural inspection, opt-in NHTSA vPIC decode (owner-approved), vindecoderz manual link. Pending: Android UI, gateway endpoints|
+|12|Universal vehicle/equipment garage|Implemented: profiles, VIN inspection, opt-in vPIC, gateway routes and Android Garage dialog (2026-12-13). Pending: Rust routes, hardware test|
 |13|Mechanical service, torque, procedures|Planned|
-|14|Vehicle diagnostics/read-only adapters|Planned|
-|15|Multilingual documentation/full PDF translation|Planned|
-|16|Real-time language translation|Planned|
+|14|Vehicle diagnostics (OBD-II + heavy-duty J1939/J1708)|Planned; owner requested writes/resets/actuation — scope and adapter awaiting owner answers|
+|15|Multilingual documentation/full PDF translation|Document library foundation done 2026-12-13 (upload, extraction, search, page images); translation not started|
+|16|Real-time language translation|Planned; owner chose Firefox/Bergamot models (ML Kit fallback)|
 |17|YouTube/Kick/Twitch/custom RTMP streaming|Planned|
 |18|3D scanning/reconstruction|Planned|
 |19|Final Android UI|Planned|

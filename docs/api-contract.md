@@ -79,3 +79,52 @@ Both gateways read `VISIONCLAUDE_CHANNEL_PORT` (integer 1024–65535, default 18
  "reset_at": null, "local_budget": <validated copy of the channel's local_budget, or null if absent>}
 ```
 `reset_at` and `remaining_percent` stay `null`: they are reserved for provider-reported telemetry, and none is available. The gateway returns 502 when `suspended` is not a bool, when the reason is outside the enum, or when the reason is inconsistent with `suspended`, or when `local_budget` is present but malformed (wrong window order or names, negative or non-integer counts, more than 100000, or an image limit above the request limit).
+
+## Batch 3: garage routes (2026-12-13)
+Channel (loopback, channel token): `GET /garage` → `{profiles:[summary], active_id}`; `GET /garage/{uuid}` → `{profile, active, vin_inspection}`; `POST /garage/active {"id": uuid|null}` → `{active_id}` (body ≤1 KiB, exactly one key; unknown profile 404); `DELETE /garage/{uuid}?confirm=true` → `{deleted:true}` (no confirm 422, missing 404). `/garage` with a non-GET method → 405. Corrupt or insecure storage → 503. No request budget, available while usage is suspended.
+
+Gateway (media token), Python implemented; Rust pending (after the Rust media port):
+| Route | Success | Errors |
+|---|---|---|
+| GET /garage | 200 `{profiles, active_id}`, no-store | channel response ≤1 MiB; >500 profiles, non-UUID ids or active_id → 502 |
+| GET /garage/{uuid} | 200 `{profile, active, vin_inspection}`, no-store | invalid UUID 422; profile id mismatch or non-bool active → 502 |
+| POST /garage/active | 200 `{active_id}` | body >1 KiB 413; anything but `{"id": uuid|null}` 422 |
+| DELETE /garage/{uuid}?confirm=true | 200 `{deleted:true}` | no confirm 422 (channel not called) |
+Channel 404/422/429 pass through; other channel failures 503, as for the Claude routes.
+
+## Batch 3: Visual Part Finder routes (2026-12-13)
+MCP tool `parts_report {message_id, query, results[], notes}` (channel): stores Claude's web-research result set for a live Android message (unknown/expired message_id → error; one set per message; optional `query.garage_profile_id` must name a saved garage profile). Listing URLs are validated structurally only (https, public DNS hostname, no IP literal/localhost/.local/.internal, no credentials or port, ≤2048 chars) and are never fetched by VisionClaude. Every stored result carries `source:"claude_web_research"`, `verified_by_app:false`. ≤30 results; ≤200 sets in `~/.visionclaude/parts/` (0700 dir, 0600 files, atomic writes), oldest evicted first. See docs/visual-part-finder.md for the full schema.
+
+Channel (loopback, channel token): `GET /parts` → `{sets:[summary]}` newest first, summary `{id, message_id, garage_profile_id, created_at, label, result_count, groups:{exact_match, documented_cross_reference, visual_candidate}}`; `GET /parts/{uuid}` → `{set}`; `DELETE /parts/{uuid}?confirm=true` → `{deleted:true}` (no confirm 422, missing 404). Non-UUID id 404; `/parts` with a non-GET method or other methods on `/parts/{uuid}` → 405. Corrupt or insecure storage → 503. No request budget, available while usage is suspended.
+
+Gateway (media token), Python implemented in `media/parts_routes.py`; Rust pending:
+| Route | Success | Errors |
+|---|---|---|
+| GET /parts | 200 `{sets}`, no-store | channel response ≤1 MiB; >200 sets or non-UUID id/message_id → 502 |
+| GET /parts/{uuid} | 200 `{set}`, no-store | invalid UUID 422; id mismatch, >30 results, unknown group, non-public-https URL or wrong provenance → 502 |
+| DELETE /parts/{uuid}?confirm=true | 200 `{deleted:true}` | no confirm 422 (channel not called) |
+Channel 404/422/429 pass through; other channel failures 503, as for the Claude routes.
+
+## Batch 3: document library (2026-12-13)
+Python implemented; Rust pending. Details: [document-library.md](document-library.md).
+
+Android-facing (media token):
+| Route | Success | Errors |
+|---|---|---|
+| POST /documents?title&language?&revision?&garage_profile_id? (body: PDF) | 201 document object (below), no-store | content-type not `application/pdf` or body not starting `%PDF-` 415; >200 MiB 413; invalid metadata 422; upload already running or ≥20 queued/extracting 429; quota exceeded, disk reserve or 1000 documents 507; invalid quota/reserve configuration 503 |
+| GET /documents?garage_profile_id? | 200 `{documents:[document], quota_bytes, used_bytes}`, newest first | invalid UUID 422 |
+| GET /documents/{uuid} | 200 document | 404; invalid UUID 422 |
+| GET /documents/{uuid}/original | 200 application/pdf (unchanged upload) | 404 |
+| DELETE /documents/{uuid}?confirm=true | 200 `{deleted:true}`; stops a running extraction | no confirm 422; 404 |
+
+Document object: `{id, title, revision|null, language|null, garage_profile_id|null, bytes, sha256, created_at, translations:[], status:"queued"|"extracting"|"ready"|"failed", reason:null|"encrypted"|"malformed"|"too_many_pages"|"text_too_large"|"timeout"|"resource_limit"|"worker_error"|"interrupted_repeatedly"|"missing_original"|"search_index_unavailable", pages_total|null, pages_done, pages_needing_ocr}`. Android must tolerate unknown reasons.
+
+Channel-facing (channel token only, loopback peer, refused with any `Forwarded`/`X-Forwarded-*`/`X-Real-IP` header → 403; media token 401; channel token unset 503). Read-only:
+| Route | Success | Errors |
+|---|---|---|
+| GET /internal/documents?garage_profile_id? | `{documents:[{id,title,revision,language,garage_profile_id,status,reason,pages_total,pages_done,pages_needing_ocr}]}` | |
+| GET /internal/documents/search?query&document_id?&limit=1..20 | `{results:[{id,title,revision,language,garage_profile_id,page,snippet}], documents_searched}` (best bm25 first) | query empty, >200 characters or containing control characters 422; limit 422; document 404 |
+| GET /internal/documents/{uuid}/pages?start&end (≤5 pages) | `{document, pages_total, status, pages:[{page,chars,needs_ocr,truncated,text}]}` | range 422; not extracted 409; 404 |
+| GET /internal/documents/{uuid}/pages/{n}/image?max_edge=256..2000 | 200 image/jpeg ≤1 MiB | page or edge out of range 422; render failure 422; not ready 409; 2 renders already running 429 |
+
+The channel reaches these at `http://127.0.0.1:${VISIONCLAUDE_MEDIA_PORT:-8080}`. MCP tools `doc_list`, `doc_search`, `doc_read_pages` and `doc_page_image` are added to the channel tool list (after `vin_decode`). `doc_page_image` records one request plus one image in the persistent ledger per image returned.

@@ -356,7 +356,7 @@ def claude_status():
     return {"channel_available": available, "account_status": "unverified"}
 
 
-def channel_request(path, method="GET", payload=None):
+def channel_request(path, method="GET", payload=None, max_bytes=131072):
     import urllib.request
     import urllib.error
     token = os.environ.get("VISIONCLAUDE_CHANNEL_TOKEN", "")
@@ -371,8 +371,8 @@ def channel_request(path, method="GET", payload=None):
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     try:
         with opener.open(req, timeout=5) as response:
-            raw = response.read(131073)
-            if len(raw) > 131072:
+            raw = response.read(max_bytes + 1)
+            if len(raw) > max_bytes:
                 raise HTTPException(502, "Oversized channel response")
             result = json.loads(raw)
             if not isinstance(result, dict):
@@ -554,3 +554,80 @@ def claude_usage():
                          "suspension_reset_at": reset_at, "billing_verified": False,
                          "remaining_percent": None, "reset_at": None, "local_budget": budget},
                         headers={"Cache-Control": "no-store"})
+
+
+# Garage: vehicle/equipment profiles kept by the channel. Local data only; no Claude request.
+GARAGE_MAX_BYTES = 1048576
+
+
+def garage_response(result):
+    from fastapi.responses import JSONResponse
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+def is_uuid_text(value):
+    try:
+        return isinstance(value, str) and str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
+
+
+@app.get("/garage", dependencies=[Depends(auth)])
+def garage_list():
+    result = channel_request("/garage", max_bytes=GARAGE_MAX_BYTES)
+    profiles = result.get("profiles")
+    active = result.get("active_id")
+    if (not isinstance(profiles, list) or len(profiles) > 500
+            or any(not isinstance(p, dict) or not is_uuid_text(p.get("id")) for p in profiles)
+            or (active is not None and not is_uuid_text(active))):
+        raise HTTPException(502, "Invalid garage response")
+    return garage_response({"profiles": profiles, "active_id": active})
+
+
+@app.get("/garage/{identifier}", dependencies=[Depends(auth)])
+def garage_get(identifier: uuid.UUID):
+    result = channel_request("/garage/" + str(identifier), max_bytes=GARAGE_MAX_BYTES)
+    profile = result.get("profile")
+    if (not isinstance(profile, dict) or profile.get("id") != str(identifier)
+            or type(result.get("active")) is not bool):
+        raise HTTPException(502, "Invalid garage response")
+    return garage_response({"profile": profile, "active": result["active"],
+                            "vin_inspection": result.get("vin_inspection")})
+
+
+@app.post("/garage/active", dependencies=[Depends(auth)])
+async def garage_set_active(request: Request):
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 1024:
+            raise HTTPException(413, "Request too large")
+        body.extend(chunk)
+    try:
+        data = json.loads(body)
+        if not isinstance(data, dict) or list(data) != ["id"] or (
+                data["id"] is not None and not is_uuid_text(data["id"])):
+            raise ValueError()
+    except (ValueError, UnicodeError):
+        raise HTTPException(422, "Invalid active profile")
+    result = await run_in_threadpool(channel_request, "/garage/active", "POST",
+                                     json.dumps({"id": data["id"]}).encode())
+    if result.get("active_id") != data["id"]:
+        raise HTTPException(502, "Invalid garage response")
+    return garage_response({"active_id": data["id"]})
+
+
+@app.delete("/garage/{identifier}", dependencies=[Depends(auth)])
+def garage_delete(identifier: uuid.UUID, confirm: bool = False):
+    if not confirm:
+        raise HTTPException(422, "Explicit confirmation required")
+    result = channel_request("/garage/" + str(identifier) + "?confirm=true", "DELETE")
+    if result.get("deleted") is not True:
+        raise HTTPException(502, "Invalid garage response")
+    return garage_response({"deleted": True})
+
+
+from parts_routes import router as parts_router  # noqa: E402
+app.include_router(parts_router)
+
+from documents_routes import router as documents_router  # noqa: E402
+app.include_router(documents_router)
