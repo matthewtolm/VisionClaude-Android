@@ -21,9 +21,9 @@ const stateRoot = join(homedir(), '.visionclaude')
 const budget = new RequestBudget(() => Date.now(), readLimits(process.env), new FileLedgerStore(join(stateRoot, 'request-ledger.json')))
 // Local profile data; garage tools do not consume the request budget (they are not user requests).
 const garage = new GarageStore(stateRoot)
-// VIN lookups send the VIN to NHTSA, so they stay off unless the owner opts in.
 // Part-search result sets reported by Claude; local data, no request budget, URLs never fetched.
 const parts = new PartsStore(stateRoot)
+// VIN lookups send the VIN to NHTSA, so they stay off unless the owner opts in.
 const vpic = { enabled: vpicEnabled(process.env), limiter: new LookupLimiter() }
 
 const token = process.env.VISIONCLAUDE_CHANNEL_TOKEN ?? ''
