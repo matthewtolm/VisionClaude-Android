@@ -9,9 +9,13 @@ import { realpathSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { RequestBudget, FileLedgerStore, readLimits } from './request_budget'
 import { readUsageState, type UsageState } from './usage_state'
 import { pointerName, validPointerContents, SESSION_NAME } from './session_catalog'
+import { GarageStore } from './garage'
+import { GARAGE_TOOLS, handleGarageTool } from './garage_tools'
 const stateRoot = join(homedir(), '.visionclaude')
 // Persistent across restarts; an untrusted ledger fails closed (reported as invalid_state).
 const budget = new RequestBudget(() => Date.now(), readLimits(process.env), new FileLedgerStore(join(stateRoot, 'request-ledger.json')))
+// Local profile data; garage tools do not consume the request budget (they are not user requests).
+const garage = new GarageStore(stateRoot)
 
 const token = process.env.VISIONCLAUDE_CHANNEL_TOKEN ?? ''
 if (token.length < 32) throw new Error('Channel token must contain at least 32 characters')
@@ -24,8 +28,10 @@ const mcp = new Server({ name: 'visionclaude-android', version: '0.1.0' }, {
 mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{
   name: 'reply', description: 'Return a response to the originating Android request',
   inputSchema: { type: 'object', properties: { message_id: { type: 'string' }, text: { type: 'string' } }, required: ['message_id', 'text'] }
-}, { name: 'get_image', description: 'Retrieve the JPEG attached to this request', inputSchema: { type: 'object', properties: { message_id: { type: 'string' } }, required: ['message_id'] } }] }))
+}, { name: 'get_image', description: 'Retrieve the JPEG attached to this request', inputSchema: { type: 'object', properties: { message_id: { type: 'string' } }, required: ['message_id'] } }, ...GARAGE_TOOLS] }))
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
+  const garageResult = handleGarageTool(garage, req.params.name, req.params.arguments)
+  if (garageResult) return garageResult
   const args = req.params.arguments ?? {}
   const entry = typeof args.message_id === 'string' ? pending.get(args.message_id) : undefined
   if (req.params.name === 'get_image') {
