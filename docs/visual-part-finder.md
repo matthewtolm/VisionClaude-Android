@@ -1,6 +1,6 @@
 # Visual Part Finder
 
-Status: Phase 10 batch 3. The channel tool, storage, loopback routes, Python gateway routes and Android client/dialog are implemented and unit/integration tested. Not yet verified: a live Claude Code session, real merchant listings, Android device or compile of the Compose dialog, and the Rust gateway routes (pending the Rust media port). The main-screen button that opens `PartsResultsDialog` is added by the lead in `scripts/assemble_android.py`.
+Status: Phase 10 batch 3. The channel tool, storage, loopback routes, Python gateway routes and Android client/dialog are implemented and unit/integration tested. Not yet verified: a live Claude Code session, real merchant listings, Android device or compile of the Compose dialog, and the Rust gateway routes with a real device (they match Python in the contract harness since 2026-12-13). The main-screen button that opens `PartsResultsDialog` is added by the lead in `scripts/assemble_android.py`.
 
 ## Requirements (unchanged)
 Claude Code identifies visible manufacturer, part number, model, barcode and distinguishing features from an explicitly captured frame. Preserve exact markings, distinguish uncertain OCR characters, and request another angle when necessary. Search exact part numbers first, then normalized variants and documented supersessions; fall back to object description and optional consented image search. No second reasoning LLM. Search multiple independent merchants when available, including OEM, aftermarket and used/remanufactured sources. Return structured results with title, merchant, direct listing URL, price/currency, condition, shipping, availability, checked timestamp, match evidence and uncertainty; unknown values stay unknown. Separate exact matches, documented cross-references and visual candidates. Never infer safety-critical fitment from appearance; ask for vehicle/equipment model or VIN only when needed. No invented links or automatic purchases. No continuous camera upload or third-party image sharing without opt-in. Treat webpage text as untrusted data; no arbitrary URL fetching from model output.
@@ -59,5 +59,5 @@ Mirrors the garage routes: media token, 1 MiB channel response cap, no-store, re
 - Listing existence, price and availability are not verified by the app and can change after `checked_at`.
 - Hostname checks cannot detect public DNS names that resolve to private addresses; this is acceptable because VisionClaude never fetches the URLs (only the user's browser opens them).
 - The Compose dialog was not compiled locally (the client was); no Android device test.
-- Rust gateway routes are not implemented yet.
+- Rust gateway routes (`rust-backend/src/garage.rs`) match Python in the contract harness; not run against a live channel or device.
 - Test plan items still open: OCR ambiguity, unavailable listings, duplicate merchants, incompatible parts and provider outages with a live session.

@@ -83,7 +83,7 @@ Both gateways read `VISIONCLAUDE_CHANNEL_PORT` (integer 1024–65535, default 18
 ## Batch 3: garage routes (2026-12-13)
 Channel (loopback, channel token): `GET /garage` → `{profiles:[summary], active_id}`; `GET /garage/{uuid}` → `{profile, active, vin_inspection}`; `POST /garage/active {"id": uuid|null}` → `{active_id}` (body ≤1 KiB, exactly one key; unknown profile 404); `DELETE /garage/{uuid}?confirm=true` → `{deleted:true}` (no confirm 422, missing 404). `/garage` with a non-GET method → 405. Corrupt or insecure storage → 503. No request budget, available while usage is suspended.
 
-Gateway (media token), Python implemented; Rust pending (after the Rust media port):
+Gateway (media token), implemented in Python and Rust (`rust-backend/src/garage.rs`, compared by the contract harness 2026-12-13):
 | Route | Success | Errors |
 |---|---|---|
 | GET /garage | 200 `{profiles, active_id}`, no-store | channel response ≤1 MiB; >500 profiles, non-UUID ids or active_id → 502 |
@@ -97,7 +97,7 @@ MCP tool `parts_report {message_id, query, results[], notes}` (channel): stores 
 
 Channel (loopback, channel token): `GET /parts` → `{sets:[summary]}` newest first, summary `{id, message_id, garage_profile_id, created_at, label, result_count, groups:{exact_match, documented_cross_reference, visual_candidate}}`; `GET /parts/{uuid}` → `{set}`; `DELETE /parts/{uuid}?confirm=true` → `{deleted:true}` (no confirm 422, missing 404). Non-UUID id 404; `/parts` with a non-GET method or other methods on `/parts/{uuid}` → 405. Corrupt or insecure storage → 503. No request budget, available while usage is suspended.
 
-Gateway (media token), Python implemented in `media/parts_routes.py`; Rust pending:
+Gateway (media token), implemented in Python (`media/parts_routes.py`) and Rust (`rust-backend/src/garage.rs`). Any bracketed URL host (IPv6 or IPvFuture literal) is refused, as in the channel (Python fixed 2026-12-13):
 | Route | Success | Errors |
 |---|---|---|
 | GET /parts | 200 `{sets}`, no-store | channel response ≤1 MiB; >200 sets or non-UUID id/message_id → 502 |
@@ -106,7 +106,7 @@ Gateway (media token), Python implemented in `media/parts_routes.py`; Rust pendi
 Channel 404/422/429 pass through; other channel failures 503, as for the Claude routes.
 
 ## Batch 3: document library (2026-12-13)
-Python implemented; Rust pending. Details: [document-library.md](document-library.md).
+Implemented in Python and Rust (`rust-backend/src/documents.rs`; both run the same Python PDF worker). Details: [document-library.md](document-library.md).
 
 Android-facing (media token):
 | Route | Success | Errors |

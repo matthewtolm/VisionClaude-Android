@@ -44,3 +44,23 @@ Next: Rust media/recording port (agent in progress), Rust garage/parts/documents
 - Python fixes found by the harness: malformed manifests/markers no longer cause 500s; oversized frame headers close with 1008 (media/test_invalid_manifests.py). Starlette multi-range limitation remains.
 - docs/api-contract.md: WebSocket refusals are HTTP 403 handshake responses.
 Unverified: Rust with real Android/glasses, TLS/WSS behind a proxy, long recordings, disk exhaustion in practice, load. Rust sends no WebSocket keepalive pings (uvicorn does).
+
+## Batch 4b (branch dev/batch4-rust-routes)
+- Phase 8A: Rust `/garage`, `/parts` and document library routes (`rust-backend/src/garage.rs`, `documents.rs`). Documents keep the unchanged Python worker for all PDF parsing/rendering (Rust starts it with the same arguments, environment and limits; `VISIONCLAUDE_DOCUMENTS_WORKER`/`VISIONCLAUDE_DOCUMENTS_PYTHON`); search/page text via rusqlite with bundled SQLite (FTS5). Internal routes: channel token, peer exactly 127.0.0.1/::1, proxy headers refused.
+- Listing-URL check uses Unicode tables generated from Python 3.12 (Unicode 15.0); generator pinned to 3.12. 49,522 generated URLs identical in Python and Rust.
+- Contract harness: 697 scenarios (225 gateway, 134 garage/parts, 148 media HTTP, 35 media flows, 147 document HTTP, 4 document flows with the real worker, 2 media + 2 document cross-backend storage checks) pass --strict locally (Python 3.12.16).
+- Python fixes found by the port: bracketed IPvFuture listing hosts were accepted; non-string `created_at` made document listings 500; relative `MEDIA_DIRECTORY` broke every extraction (worker cwd=/).
+Unverified: Rust document/garage/parts routes on a device or in a container; Rust is not the default backend. Without a configured worker Rust stores uploads but does not extract (and does not run orphan cleanup).
+
+## Batch 5 (branch dev/batch5)
+- PR #4 (batch 4) merged to main as f8c07a3 (Backend CI and Rust CI green on ce101df).
+- Owner decision 2026-12-13 (Phase 14): writes/resets/actuation in scope with per-action on-phone confirmation and safeguards (docs/mechanical-service-assistant.md); heavy-duty J1939/J1708 required. Adapter choice still pending. PROJECT_REQUIREMENTS.md updated (previously read-only).
+- Merged into batch 5: Rust garage/parts/documents routes (Batch 4b below; Rust CI and Backend CI green on d163c6f). Bergamot feasibility (dev/batch4-translation) also merged: conditional go pending a device test.
+- Phase 14 core (adapter-independent): J1939/J1587/ISO-TP/UDS decoding and the write gate (docs/vehicle-diagnostics.md). DiagnosticsChecks 93/0 locally. No adapter, UI or vehicle test. Adapter research: docs/diagnostic-adapters.md (NEXIQ Blue-Link 2 pending SDK confirmation from the vendor).
+
+## Batch 4 translation feasibility (branch dev/batch4-translation)
+- Phase 16: `scripts/build_translation_native.sh` builds Mozilla Bergamot (mozilla/translations 69c16b73, v0.6.0) from pinned sources (unused submodules never cloned; PCRE2 tarball SHA-256 pinned). Android arm64-v8a `libvc_bergamot.so` 8.4 MB (NDK r27c, 16 KB-aligned); host build for JVM checks.
+- Kotlin: `TranslationCore.kt` (pinned registry models ru-en, en-ru, uk-en, en-uk with SHA-256 of .gz and content; ru<->uk pivots via English; 2,000-char cap; gzip install capped at pinned size), `TranslationModelStore.kt` (explicit download, same rules as wake models), `BergamotNative.kt` (degrades to "not included in this build" without the .so). Not wired into UI; no .so in APKs yet.
+Local evidence (PC only): TranslationChecks 111/0 with real models and host JNI (100/0 without); host smoke translations 5-475 ms per sentence incl. warm-up (i5-10300H); arm64 smoke binary under qemu-aarch64 gives correct translations; real `TranslationModelStore` download of uk-en from Mozilla's bucket verified (stub Context). All 12 model files match the bucket MD5 and registry hashes.
+Android CI run 49126704000 compiled the new Kotlin files and built the debug APK (without the .so). Unverified: anything on a phone (latency, memory, thermal), Gradle packaging of the .so, translation quality beyond a few sentences.
+Next: device latency/memory test (go/no-go vs ML Kit), CI job to build/package the .so, model management UI and text translation dialog.

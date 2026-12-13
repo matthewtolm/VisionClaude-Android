@@ -52,6 +52,10 @@ def is_public_https_url(value):
     except ValueError:
         return False
     host = (parts.hostname or "").rstrip(".")
+    # Any bracketed host is an IP literal (IPv6 or IPvFuture such as "[v1.example.com]"); the
+    # channel refuses them too.
+    if "[" in parts.netloc or "]" in parts.netloc:
+        return False
     if parts.scheme != "https" or "@" in parts.netloc or port is not None or "." not in host:
         return False
     try:

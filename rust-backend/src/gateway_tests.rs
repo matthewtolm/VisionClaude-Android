@@ -17,14 +17,14 @@ const CHANNEL: &str = "cccccccccccccccccccccccccccccccc";
 const ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
 #[derive(Clone)]
-struct Scripted {
+pub(crate) struct Scripted {
     status: u16,
     headers: Vec<(&'static str, String)>,
     body: Vec<u8>,
     delay: Duration,
 }
 
-fn reply_json(status: u16, value: Value) -> Scripted {
+pub(crate) fn reply_json(status: u16, value: Value) -> Scripted {
     Scripted {
         status,
         headers: vec![("content-type", "application/json".into())],
@@ -33,7 +33,7 @@ fn reply_json(status: u16, value: Value) -> Scripted {
     }
 }
 
-fn reply_raw(status: u16, body: &[u8]) -> Scripted {
+pub(crate) fn reply_raw(status: u16, body: &[u8]) -> Scripted {
     Scripted {
         status,
         headers: vec![],
@@ -43,22 +43,23 @@ fn reply_raw(status: u16, body: &[u8]) -> Scripted {
 }
 
 #[derive(Clone, Debug)]
-struct Seen {
-    method: String,
-    path: String,
-    auth: String,
-    body: Vec<u8>,
+pub(crate) struct Seen {
+    pub method: String,
+    pub path: String,
+    pub query: Option<String>,
+    pub auth: String,
+    pub body: Vec<u8>,
 }
 
 #[derive(Clone, Default)]
-struct Fake {
+pub(crate) struct Fake {
     port: u16,
     script: Arc<Mutex<HashMap<String, Scripted>>>,
     seen: Arc<Mutex<Vec<Seen>>>,
 }
 
 impl Fake {
-    async fn start() -> Self {
+    pub(crate) async fn start() -> Self {
         let fake = Fake::default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -72,6 +73,7 @@ impl Fake {
                 state.seen.lock().unwrap().push(Seen {
                     method: parts.method.to_string(),
                     path: path.clone(),
+                    query: parts.uri.query().map(str::to_owned),
                     auth: parts
                         .headers
                         .get(header::AUTHORIZATION)
@@ -99,15 +101,15 @@ impl Fake {
         Fake { port, ..fake }
     }
 
-    fn set(&self, path: &str, scripted: Scripted) {
+    pub(crate) fn set(&self, path: &str, scripted: Scripted) {
         self.script.lock().unwrap().insert(path.into(), scripted);
     }
 
-    fn seen(&self) -> Vec<Seen> {
+    pub(crate) fn seen(&self) -> Vec<Seen> {
         self.seen.lock().unwrap().clone()
     }
 
-    fn app(&self) -> Router {
+    pub(crate) fn app(&self) -> Router {
         env_app(&[
             ("VISIONCLAUDE_CHANNEL_TOKEN", CHANNEL),
             ("VISIONCLAUDE_CHANNEL_PORT", &self.port.to_string()),
@@ -115,7 +117,7 @@ impl Fake {
     }
 }
 
-fn env_app(vars: &[(&str, &str)]) -> Router {
+pub(crate) fn env_app(vars: &[(&str, &str)]) -> Router {
     let map: HashMap<String, String> = vars
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -123,13 +125,13 @@ fn env_app(vars: &[(&str, &str)]) -> Router {
     app_with_env(MEDIA.into(), Arc::new(move |name| map.get(name).cloned()))
 }
 
-struct Reply {
-    status: StatusCode,
-    headers: HeaderMap,
-    json: Value,
+pub(crate) struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub json: Value,
 }
 
-async fn send(
+pub(crate) async fn send(
     app: &Router,
     method: Method,
     uri: &str,
@@ -159,11 +161,11 @@ async fn send(
     }
 }
 
-async fn get_(app: &Router, uri: &str) -> Reply {
+pub(crate) async fn get_(app: &Router, uri: &str) -> Reply {
     send(app, Method::GET, uri, Body::empty(), &[]).await
 }
 
-async fn post_json(app: &Router, uri: &str, body: Value) -> Reply {
+pub(crate) async fn post_json(app: &Router, uri: &str, body: Value) -> Reply {
     send(app, Method::POST, uri, Body::from(body.to_string()), &[]).await
 }
 
@@ -182,12 +184,12 @@ fn detail(message: &str) -> Value {
     json!({ "detail": message })
 }
 
-fn assert_error(reply: &Reply, status: u16, message: &str) {
+pub(crate) fn assert_error(reply: &Reply, status: u16, message: &str) {
     assert_eq!(reply.status.as_u16(), status, "{:?}", reply.json);
     assert_eq!(reply.json, detail(message));
 }
 
-fn no_store(reply: &Reply) -> bool {
+pub(crate) fn no_store(reply: &Reply) -> bool {
     reply
         .headers
         .get(header::CACHE_CONTROL)

@@ -42,9 +42,11 @@ pub(crate) fn no_store(value: Value) -> Response {
 }
 
 /// Starlette's `{identifier}` never matches an empty segment: such paths are
-/// unrouted (404, before authentication) rather than invalid UUIDs.
+/// unrouted (404, before authentication) rather than invalid UUIDs. Starlette
+/// also routes on the percent-decoded path, so a segment holding an encoded
+/// `/` (`%2F`) spans two segments there and matches no route either.
 pub(crate) fn route_segment(raw: &str) -> Result<()> {
-    if raw.is_empty() {
+    if raw.is_empty() || raw.contains('/') {
         Err(ApiError::new(StatusCode::NOT_FOUND, "Not Found"))
     } else {
         Ok(())

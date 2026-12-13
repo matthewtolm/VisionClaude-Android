@@ -186,8 +186,15 @@ def all_documents():
         document = load_document(entry)
         if document:
             results.append(document)
-    results.sort(key=lambda d: (d["created_at"] or "", d["id"]), reverse=True)
+    results.sort(key=sort_key, reverse=True)
     return results
+
+
+def sort_key(document):
+    # A non-string created_at (hand-edited or corrupt meta.json) sorts as "" instead of raising
+    # TypeError when compared with a string.
+    created = document["created_at"]
+    return (created if isinstance(created, str) else "", document["id"])
 
 
 def stored_bytes():
@@ -225,7 +232,7 @@ class Extractor:
 
     def next_job(self):
         pending = [d for d in all_documents() if d["status"] in ("queued", "extracting")]
-        pending.sort(key=lambda d: (d["created_at"] or "", d["id"]))
+        pending.sort(key=sort_key)
         return pending[0]["id"] if pending else None
 
     def run(self):
@@ -264,7 +271,8 @@ class Extractor:
                                                      256 * 1024 ** 2, 16 * 1024 ** 3)),
                "VC_WORKER_CPU_SECONDS": str(timeout), "VC_WORKER_FILE_BYTES": str(1024 ** 3)}
         try:
-            child = subprocess.Popen([sys.executable, "-I", str(WORKER), "extract", str(directory)],
+            # Absolute path: the child runs with cwd="/" and MEDIA_DIRECTORY may be relative.
+            child = subprocess.Popen([sys.executable, "-I", str(WORKER), "extract", os.path.abspath(directory)],
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, env=env, cwd="/")
         except OSError:
@@ -596,7 +604,8 @@ def internal_page_image(identifier: uuid.UUID, page: int, max_edge: int = RENDER
                "VC_WORKER_MEMORY_BYTES": str(1024 ** 3), "VC_WORKER_CPU_SECONDS": "30",
                "VC_WORKER_FILE_BYTES": str(4 * 1024 ** 2)}
         try:
-            result = subprocess.run([sys.executable, "-I", str(WORKER), "render", str(directory), str(page), str(max_edge)],
+            result = subprocess.run([sys.executable, "-I", str(WORKER), "render", os.path.abspath(directory),
+                                     str(page), str(max_edge)],
                                     stdin=subprocess.DEVNULL, capture_output=True, env=env, cwd="/", timeout=45)
         except (subprocess.TimeoutExpired, OSError):
             raise HTTPException(422, "Page could not be rendered")
