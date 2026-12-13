@@ -91,3 +91,16 @@ Gateway (media token), Python implemented; Rust pending (after the Rust media po
 | POST /garage/active | 200 `{active_id}` | body >1 KiB 413; anything but `{"id": uuid|null}` 422 |
 | DELETE /garage/{uuid}?confirm=true | 200 `{deleted:true}` | no confirm 422 (channel not called) |
 Channel 404/422/429 pass through; other channel failures 503, as for the Claude routes.
+
+## Batch 3: Visual Part Finder routes (2026-12-13)
+MCP tool `parts_report {message_id, query, results[], notes}` (channel): stores Claude's web-research result set for a live Android message (unknown/expired message_id → error; one set per message; optional `query.garage_profile_id` must name a saved garage profile). Listing URLs are validated structurally only (https, public DNS hostname, no IP literal/localhost/.local/.internal, no credentials or port, ≤2048 chars) and are never fetched by VisionClaude. Every stored result carries `source:"claude_web_research"`, `verified_by_app:false`. ≤30 results; ≤200 sets in `~/.visionclaude/parts/` (0700 dir, 0600 files, atomic writes), oldest evicted first. See docs/visual-part-finder.md for the full schema.
+
+Channel (loopback, channel token): `GET /parts` → `{sets:[summary]}` newest first, summary `{id, message_id, garage_profile_id, created_at, label, result_count, groups:{exact_match, documented_cross_reference, visual_candidate}}`; `GET /parts/{uuid}` → `{set}`; `DELETE /parts/{uuid}?confirm=true` → `{deleted:true}` (no confirm 422, missing 404). Non-UUID id 404; `/parts` with a non-GET method or other methods on `/parts/{uuid}` → 405. Corrupt or insecure storage → 503. No request budget, available while usage is suspended.
+
+Gateway (media token), Python implemented in `media/parts_routes.py`; Rust pending:
+| Route | Success | Errors |
+|---|---|---|
+| GET /parts | 200 `{sets}`, no-store | channel response ≤1 MiB; >200 sets or non-UUID id/message_id → 502 |
+| GET /parts/{uuid} | 200 `{set}`, no-store | invalid UUID 422; id mismatch, >30 results, unknown group, non-public-https URL or wrong provenance → 502 |
+| DELETE /parts/{uuid}?confirm=true | 200 `{deleted:true}` | no confirm 422 (channel not called) |
+Channel 404/422/429 pass through; other channel failures 503, as for the Claude routes.

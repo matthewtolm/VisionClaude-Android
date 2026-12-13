@@ -624,3 +624,7 @@ def garage_delete(identifier: uuid.UUID, confirm: bool = False):
     if result.get("deleted") is not True:
         raise HTTPException(502, "Invalid garage response")
     return garage_response({"deleted": True})
+
+
+from parts_routes import router as parts_router  # noqa: E402
+app.include_router(parts_router)
