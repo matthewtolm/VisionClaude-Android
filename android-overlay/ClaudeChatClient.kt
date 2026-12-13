@@ -14,6 +14,10 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 data class ClaudeActiveSession(val ready: Boolean, val name: String?)
+data class ClaudeBudgetWindow(val window: String, val requests: Int, val requestLimit: Int,
+                              val images: Int, val imageLimit: Int)
+data class ClaudeUsageStatus(val suspended: Boolean, val reason: String?, val reportedResetAt: String?,
+                             val persistentBudget: Boolean, val windows: List<ClaudeBudgetWindow>)
 
 class ClaudeChatClient(private val profile: ServerProfile, private val token: String) {
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -33,14 +37,35 @@ class ClaudeChatClient(private val profile: ServerProfile, private val token: St
         }
     }
 
-    suspend fun usageSuspended(): Boolean {
+    suspend fun usageSuspended(): Boolean = usageStatus().suspended
+
+    /** Strictly validated usage status. Local counts are admission limits, not provider quota. */
+    suspend fun usageStatus(): ClaudeUsageStatus {
         val result = request("claude/usage")
         val suspended = result.get("suspended")
         check(suspended is Boolean)
         check(result.get("billing_verified") == false)
         check(result.has("remaining_percent") && result.isNull("remaining_percent"))
         check(result.has("reset_at") && result.isNull("reset_at"))
-        return suspended
+        val reason = if (result.has("suspension_reason") && !result.isNull("suspension_reason"))
+            result.getString("suspension_reason") else null
+        check(reason == null || reason in setOf("operator", "provider_exhausted", "invalid_state"))
+        val resetAt = if (result.has("suspension_reset_at") && !result.isNull("suspension_reset_at"))
+            result.getString("suspension_reset_at").take(64) else null
+        val windows = mutableListOf<ClaudeBudgetWindow>()
+        var persistent = false
+        if (result.has("local_budget") && !result.isNull("local_budget")) {
+            val budget = result.getJSONObject("local_budget")
+            persistent = budget.getBoolean("persistent")
+            val list = budget.getJSONArray("windows")
+            check(list.length() == 3)
+            for (index in 0 until list.length()) {
+                val window = list.getJSONObject(index)
+                windows += ClaudeBudgetWindow(window.getString("window"), window.getInt("requests"),
+                    window.getInt("request_limit"), window.getInt("images"), window.getInt("image_limit"))
+            }
+        }
+        return ClaudeUsageStatus(suspended, reason, resetAt, persistent, windows)
     }
 
     suspend fun activeSession(): ClaudeActiveSession {

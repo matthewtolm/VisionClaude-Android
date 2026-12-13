@@ -499,15 +499,58 @@ def claude_reply_ack(identifier: uuid.UUID):
     return JSONResponse({"acknowledged": True}, headers={"Cache-Control": "no-store"})
 
 
+SUSPENSION_REASONS = ("operator", "provider_exhausted", "invalid_state")
+BUDGET_WINDOWS = (("minute", 60), ("hour", 3600), ("day", 86400))
+
+
+def validated_local_budget(value):
+    """Strictly validated copy of the channel's local admission counts (not provider quota)."""
+    def bounded(number, low, high):
+        return type(number) is int and low <= number <= high
+    if not isinstance(value, dict) or type(value.get("persistent")) is not bool:
+        raise ValueError("Invalid local budget")
+    windows = value.get("windows")
+    if not isinstance(windows, list) or len(windows) != len(BUDGET_WINDOWS):
+        raise ValueError("Invalid local budget windows")
+    result = []
+    for window, (name, seconds) in zip(windows, BUDGET_WINDOWS):
+        if not isinstance(window, dict) or window.get("window") != name or window.get("seconds") != seconds:
+            raise ValueError("Invalid local budget window")
+        request_limit = window.get("request_limit")
+        image_limit = window.get("image_limit")
+        if not (bounded(request_limit, 1, 100000) and bounded(image_limit, 0, 100000)
+                and image_limit <= request_limit
+                and bounded(window.get("requests"), 0, 100000) and bounded(window.get("images"), 0, 100000)):
+            raise ValueError("Invalid local budget values")
+        result.append({"window": name, "seconds": seconds,
+                       "requests": window["requests"], "request_limit": request_limit,
+                       "images": window["images"], "image_limit": image_limit})
+    return {"persistent": value["persistent"], "windows": result}
+
+
 @app.get("/claude/usage", dependencies=[Depends(auth)])
 def claude_usage():
     from fastapi.responses import JSONResponse
     result = channel_request("/health")
+    suspended = result.get("usage_suspended")
     if (result.get("service") != "visionclaude-channel"
             or result.get("version") != 1
-            or type(result.get("usage_suspended")) is not bool):
+            or type(suspended) is not bool):
         raise HTTPException(502, "Usage protection status unavailable")
-    return JSONResponse({"suspended": result["usage_suspended"],
-                         "billing_verified": False,
-                         "remaining_percent": None, "reset_at": None},
+    try:
+        reason = result.get("usage_suspension_reason")
+        if "usage_suspension_reason" in result and (
+                (reason is not None and reason not in SUSPENSION_REASONS) or (reason is not None) != suspended):
+            raise ValueError("Inconsistent suspension reason")
+        reset_at = result.get("usage_suspension_reset_at")
+        if reset_at is not None and (not isinstance(reset_at, str) or len(reset_at) > 64
+                                     or reason != "provider_exhausted"):
+            raise ValueError("Invalid suspension reset time")
+        budget = validated_local_budget(result["local_budget"]) if "local_budget" in result else None
+    except ValueError:
+        raise HTTPException(502, "Usage protection status unavailable")
+    # remaining_percent/reset_at are reserved for provider telemetry, which is not available.
+    return JSONResponse({"suspended": suspended, "suspension_reason": reason,
+                         "suspension_reset_at": reset_at, "billing_verified": False,
+                         "remaining_percent": None, "reset_at": None, "local_budget": budget},
                         headers={"Cache-Control": "no-store"})

@@ -97,6 +97,86 @@ class ClaudeGatewayTests(unittest.TestCase):
                 response = self.client.get(path, headers=self.headers)
                 self.assertEqual(response.status_code, 200 if type(value) is bool else 502)
                 if type(value) is bool:
-                    self.assertEqual(response.json(), {"suspended": value,
-                        "billing_verified": False, "remaining_percent": None, "reset_at": None})
+                    self.assertEqual(response.json(), {"suspended": value, "suspension_reason": None,
+                        "suspension_reset_at": None, "billing_verified": False,
+                        "remaining_percent": None, "reset_at": None, "local_budget": None})
                     self.assertEqual(response.headers["cache-control"], "no-store")
+
+
+def budget(**overrides):
+    windows = [{"window": name, "seconds": seconds, "requests": 1, "request_limit": limit,
+                "images": 0, "image_limit": images}
+               for name, seconds, limit, images in (("minute", 60, 6, 2), ("hour", 3600, 40, 15), ("day", 86400, 200, 60))]
+    value = {"persistent": True, "windows": windows}
+    value.update(overrides)
+    return value
+
+
+class UsageContractTests(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(os.environ, {"MEDIA_TOKEN": "m" * 32, "VISIONCLAUDE_CHANNEL_TOKEN": ""})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.client = TestClient(app)
+        self.headers = {"Authorization": "Bearer " + "m" * 32}
+
+    def usage(self, **health):
+        payload = {"service": "visionclaude-channel", "version": 1, **health}
+        with patch("app.channel_request", return_value=payload):
+            return self.client.get("/claude/usage", headers=self.headers)
+
+    def test_exhaustion_reason_and_budget_reported(self):
+        response = self.usage(usage_suspended=True, usage_suspension_reason="provider_exhausted",
+                              usage_suspension_reset_at="2026-12-13T05:00:00Z", local_budget=budget())
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["suspension_reason"], "provider_exhausted")
+        self.assertEqual(data["suspension_reset_at"], "2026-12-13T05:00:00Z")
+        # Provider telemetry fields stay unknown.
+        self.assertIsNone(data["reset_at"])
+        self.assertIsNone(data["remaining_percent"])
+        self.assertFalse(data["billing_verified"])
+        self.assertEqual(data["local_budget"], budget())
+
+    def test_inconsistent_reason_rejected(self):
+        for health in ({"usage_suspended": True, "usage_suspension_reason": None},
+                       {"usage_suspended": False, "usage_suspension_reason": "operator"},
+                       {"usage_suspended": True, "usage_suspension_reason": "other"},
+                       {"usage_suspended": True, "usage_suspension_reason": "operator",
+                        "usage_suspension_reset_at": "2026-12-13T05:00:00Z"},
+                       {"usage_suspended": True, "usage_suspension_reason": "provider_exhausted",
+                        "usage_suspension_reset_at": 5},
+                       {"usage_suspended": True, "usage_suspension_reason": "provider_exhausted",
+                        "usage_suspension_reset_at": "x" * 65}):
+            self.assertEqual(self.usage(**health).status_code, 502, health)
+
+    def test_legacy_channel_without_reason_accepted(self):
+        response = self.usage(usage_suspended=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["suspension_reason"])
+
+    def test_malformed_local_budget_rejected(self):
+        good = budget()
+        bad_windows = [
+            good["windows"][::-1],
+            good["windows"][:2],
+            [dict(good["windows"][0], requests=-1)] + good["windows"][1:],
+            [dict(good["windows"][0], requests=1.5)] + good["windows"][1:],
+            [dict(good["windows"][0], requests=True)] + good["windows"][1:],
+            [dict(good["windows"][0], image_limit=7)] + good["windows"][1:],
+            [dict(good["windows"][0], request_limit=0, image_limit=0)] + good["windows"][1:],
+            [dict(good["windows"][0], seconds=61)] + good["windows"][1:],
+            [dict(good["windows"][0], images=100001)] + good["windows"][1:],
+        ]
+        for windows in bad_windows:
+            self.assertEqual(self.usage(usage_suspended=False, local_budget=budget(windows=windows)).status_code, 502)
+        for value in (None, [], {"windows": good["windows"]}, budget(persistent="yes")):
+            self.assertEqual(self.usage(usage_suspended=False, local_budget=value).status_code, 502)
+
+    def test_channel_port_validation(self):
+        with patch.dict(os.environ, {"VISIONCLAUDE_CHANNEL_TOKEN": "c" * 32}):
+            for port in ("0", "80", "65536", "abc", "-1", " 18790"):
+                with patch.dict(os.environ, {"VISIONCLAUDE_CHANNEL_PORT": port}):
+                    self.assertEqual(self.client.post("/claude/messages", json={"text": "hi"},
+                                                      headers=self.headers).status_code, 503)
+                    self.assertEqual(self.client.get("/claude/status", headers=self.headers).json()["channel_available"], False)

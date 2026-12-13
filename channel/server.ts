@@ -6,9 +6,12 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { realpathSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 
-import { RequestBudget, readLimits } from './request_budget'
+import { RequestBudget, FileLedgerStore, readLimits } from './request_budget'
+import { readUsageState, type UsageState } from './usage_state'
 import { pointerName, validPointerContents, SESSION_NAME } from './session_catalog'
-const budget = new RequestBudget(() => performance.now(), readLimits(process.env))
+const stateRoot = join(homedir(), '.visionclaude')
+// Persistent across restarts; an untrusted ledger fails closed (reported as invalid_state).
+const budget = new RequestBudget(() => Date.now(), readLimits(process.env), new FileLedgerStore(join(stateRoot, 'request-ledger.json')))
 
 const token = process.env.VISIONCLAUDE_CHANNEL_TOKEN ?? ''
 if (token.length < 32) throw new Error('Channel token must contain at least 32 characters')
@@ -37,15 +40,11 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
 })
 const configuredName = process.env.VISIONCLAUDE_ACTIVE_SESSION ?? ''
 const activeName = SESSION_NAME.test(configuredName) ? configuredName : null
-function usageSuspended(): boolean {
-  try {
-    const root = join(homedir(), '.visionclaude')
-    const info = lstatSync(root)
-    if (!info.isDirectory() || (info.mode & 0o077) !== 0 || info.uid !== process.getuid?.()) return true
-    try { lstatSync(join(root, 'usage.suspended')); return true }
-    catch (error: any) { return error?.code !== 'ENOENT' }
-  } catch { return true }
+function usageState(): UsageState {
+  if (budget.invalid) return { suspended: true, reason: 'invalid_state', reset_at: null }
+  return readUsageState(stateRoot)
 }
+function usageSuspended(): boolean { return usageState().suspended }
 let initialized = false
 let draining = false
 mcp.oninitialized = () => { initialized = true }
@@ -60,7 +59,7 @@ Bun.serve({
       return new Response(null, { status: 401 })
     for (const [id, item] of pending) if (item.expires <= Date.now()) pending.delete(id)
     const path = new URL(req.url).pathname
-    if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1, mcp_initialized: initialized, active_session: initialized ? activeName : null, usage_suspended: usageSuspended(), draining, pending_requests: [...pending.values()].filter(item => item.reply === undefined).length, retained_replies: [...pending.values()].filter(item => item.reply !== undefined).length, unacknowledged_replies: [...pending.values()].filter(item => item.reply !== undefined && !item.acknowledged).length }, { headers: { 'Cache-Control': 'no-store' } })
+    if (path === '/health' && req.method === 'GET') return Response.json({ service: 'visionclaude-channel', version: 1, mcp_initialized: initialized, active_session: initialized ? activeName : null, ...(usage => ({ usage_suspended: usage.suspended, usage_suspension_reason: usage.reason, usage_suspension_reset_at: usage.reset_at }))(usageState()), local_budget: budget.snapshot(), draining, pending_requests: [...pending.values()].filter(item => item.reply === undefined).length, retained_replies: [...pending.values()].filter(item => item.reply !== undefined).length, unacknowledged_replies: [...pending.values()].filter(item => item.reply !== undefined && !item.acknowledged).length }, { headers: { 'Cache-Control': 'no-store' } })
     if (path === '/drain' && req.method === 'POST') {
       draining = true
       return Response.json({ draining: true }, { headers: { 'Cache-Control': 'no-store' } })
@@ -104,8 +103,11 @@ Bun.serve({
       // Recheck after asynchronous body parsing so a concurrent drain cannot admit work.
       if (!initialized || draining || usageSuspended()) return new Response(null, { status: 503 })
       if (pending.size >= 8) return new Response(null, { status: 429 })
-      if ([...pending.values()].some(item => item.reply === undefined) || !budget.admit(body.image !== undefined))
+      if ([...pending.values()].some(item => item.reply === undefined))
         return new Response(null, { status: 429, headers: { 'Cache-Control': 'no-store' } })
+      const admission = budget.admit(body.image !== undefined)
+      if (admission !== 'admitted')
+        return new Response(null, { status: admission === 'limited' ? 429 : 503, headers: { 'Cache-Control': 'no-store' } })
       const id = crypto.randomUUID()
       pending.set(id, { expires: Date.now() + 300000, image: body.image })
       try {
