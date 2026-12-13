@@ -54,21 +54,11 @@ A known divergence excuses only the Python reference: Rust must still meet the
 documented status (and body, where one is given). When a listed scenario starts
 matching, the harness prints a `NOTE` asking for it to be removed.
 
-1. **`/claude/usage` Batch 2 shape (pending Python update).** At the base
-   commit `media/app.py` still returns the pre-Batch-2 shape
-   (`suspended`, `billing_verified`, `remaining_percent`, `reset_at`) and does
-   not validate `usage_suspension_reason`, `usage_suspension_reset_at` or
-   `local_budget`. Rust implements `docs/api-contract.md` "Batch 2 contract
-   additions" with the lead's clarifications. All usage 502s use the message
-   "Usage protection status unavailable". Scenarios tagged
-   `USAGE_PENDING_PYTHON` should be untagged once Python implements the shape.
-2. **Non-ASCII digits in `VISIONCLAUDE_CHANNEL_PORT` (Python bug).**
-   `channel_base()` checks `raw.isdigit()`, which is true for Unicode digits.
-   A superscript such as `²` makes `int()` raise and the request fails with an
-   unhandled **500**; Arabic-Indic digits (`١٠٢٤٠`) are converted and used as
-   port 10240. The contract specifies an integer 1024–65535; Rust accepts ASCII
-   digits only and returns 503 "Claude channel not configured". Python was not
-   changed (a fix would be `raw.isascii() and raw.isdigit()`).
+None at present. Resolved 2026-12-12: the Batch 2 `/claude/usage` shape was
+implemented in Python, and the Python channel-port check now accepts ASCII
+digits only (`raw.isascii() and raw.isdigit()`); it previously crashed with a
+500 on superscript digits and accepted Arabic-Indic digits as a port. The
+harness found that bug.
 
 ## Python behaviour Rust reproduces deliberately
 

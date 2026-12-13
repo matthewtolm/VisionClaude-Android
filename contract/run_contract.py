@@ -44,18 +44,7 @@ ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 # Scenario names whose mismatch is a documented, accepted divergence (see
 # contract/README.md). They are reported but do not fail the run unless
 # --strict is given. When one starts matching, the harness says so; remove it.
-PYTHON_PORT_BUG = ("Python channel_base() uses str.isdigit(), which accepts non-ASCII digits: "
-                   "superscripts crash int() (500) and Arabic-Indic digits are used as a port. "
-                   "The contract allows an ASCII integer 1024-65535 only; Rust returns 503.")
-KNOWN_DIVERGENCES: dict[str, str] = {
-    "superscript-port messages": PYTHON_PORT_BUG,
-    "arabic-indic-port messages": PYTHON_PORT_BUG,
-}
-
-# Usage scenarios depend on the Batch 2 /claude/usage shape. The Python
-# reference at the base commit still returns the pre-Batch-2 shape; these are
-# listed here until media/app.py implements docs/api-contract.md.
-USAGE_PENDING_PYTHON = "Python /claude/usage predates the Batch 2 shape (pending lead update)"
+KNOWN_DIVERGENCES: dict[str, str] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -458,7 +447,7 @@ def build_scenarios() -> list[dict]:
     ]
     for label, data, body in usage_ok:
         S.append(scenario(f"usage {label}", "GET", "/claude/usage", 200, channel={"/health": ok(data)},
-                          known=USAGE_PENDING_PYTHON, expect_body=body))
+                          expect_body=body))
     usage_bad = [
         ("suspended string", health(usage_suspended="false")),
         ("suspended missing", {"service": "visionclaude-channel", "version": 1}),
@@ -480,10 +469,8 @@ def build_scenarios() -> list[dict]:
         ("budget image limit above request limit", health(local_budget=budget(image_limit=7))),
         ("budget zero request limit", health(local_budget=budget(request_limit=0))),
     ]
-    legacy_rules = {"suspended string", "suspended missing", "wrong service"}
     for label, data in usage_bad:
-        S.append(scenario(f"usage invalid {label}", "GET", "/claude/usage", 502, channel={"/health": ok(data)},
-                          known=None if label in legacy_rules else USAGE_PENDING_PYTHON))
+        S.append(scenario(f"usage invalid {label}", "GET", "/claude/usage", 502, channel={"/health": ok(data)}))
 
     # Vision.
     S.append(scenario("vision small default prompt", "POST", "/claude/vision", 202, channel=msg,
@@ -538,7 +525,7 @@ def build_scenarios() -> list[dict]:
         S.append(scenario(f"{profile} status", "GET", "/claude/status", 200, profile=profile))
         S.append(scenario(f"{profile} message validation first", "POST", "/claude/messages", 422,
                           profile=profile, body={"text": " "}))
-    # Non-ASCII digits in the channel port (see PYTHON_PORT_BUG).
+    # Non-ASCII digits in the channel port must be rejected (fixed in Python 2026-12-12).
     for profile in ("superscript-port", "arabic-indic-port"):
         S.append(scenario(f"{profile} messages", "POST", "/claude/messages", 503, profile=profile,
                           body={"text": "hi"}))

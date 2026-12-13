@@ -330,7 +330,7 @@ def delete_recording(identifier: uuid.UUID, confirm: bool = False):
 def channel_base():
     """Loopback-only channel origin; the port is configurable for local contract tests."""
     raw = os.environ.get("VISIONCLAUDE_CHANNEL_PORT", "18790")
-    if not raw.isdigit() or not 1024 <= int(raw) <= 65535:
+    if not (raw.isascii() and raw.isdigit()) or not 1024 <= int(raw) <= 65535:
         raise HTTPException(503, "Claude channel not configured")
     return "http://127.0.0.1:" + str(int(raw))
 
