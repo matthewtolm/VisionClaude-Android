@@ -1,3 +1,9 @@
+mod channel;
+mod error;
+mod gateway;
+mod pycompat;
+mod vision;
+
 use axum::{
     extract::State,
     http::{header, HeaderMap, StatusCode},
@@ -5,25 +11,31 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use channel::{ChannelClient, EnvSource};
+use error::ApiError;
 use serde_json::json;
 use std::sync::Arc;
 use subtle::ConstantTimeEq;
 
 #[derive(Clone)]
-struct AppState {
+pub struct AppState {
     token: Arc<str>,
+    channel: ChannelClient,
 }
 
-fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), StatusCode> {
-    let expected = format!("Bearer {}", state.token);
-    let supplied = headers
-        .get(header::AUTHORIZATION)
-        .map(|v| v.as_bytes())
-        .unwrap_or_default();
-    if supplied.ct_eq(expected.as_bytes()).into() {
-        Ok(())
-    } else {
-        Err(StatusCode::UNAUTHORIZED)
+impl AppState {
+    /// Constant-time comparison of the whole `Authorization` header value.
+    pub fn authorize(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        let expected = format!("Bearer {}", self.token);
+        let supplied = headers
+            .get(header::AUTHORIZATION)
+            .map(|v| v.as_bytes())
+            .unwrap_or_default();
+        if supplied.ct_eq(expected.as_bytes()).into() {
+            Ok(())
+        } else {
+            Err(ApiError::unauthorized())
+        }
     }
 }
 
@@ -32,8 +44,8 @@ async fn health() -> Json<serde_json::Value> {
 }
 
 async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(status) = authorize(&state, &headers) {
-        return status.into_response();
+    if let Err(error) = state.authorize(&headers) {
+        return error.into_response();
     }
     // Deliberately do not advertise recording support before implementation.
     (
@@ -43,19 +55,48 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> Resp
             "api_version": 1,
             "recording_versions": [],
             "audio": false,
-            "experimental": true
+            "experimental": true,
+            "claude_gateway": true
         })),
     )
         .into_response()
 }
 
-fn app(token: String) -> Router {
+async fn not_found() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "Not Found")
+}
+
+async fn method_not_allowed() -> ApiError {
+    ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")
+}
+
+fn app_with_env(token: String, env: EnvSource) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/capabilities", get(capabilities))
+        .merge(gateway::routes())
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
         .with_state(AppState {
             token: Arc::from(token),
+            channel: ChannelClient::new(env),
         })
+}
+
+#[cfg(test)]
+fn app(token: String) -> Router {
+    app_with_env(token, Arc::new(|_| None))
+}
+
+/// `VISIONCLAUDE_CORE_PORT`: loopback listen port, 1024-65535, default 8081.
+fn core_port(raw: Option<String>) -> Result<u16, Box<dyn std::error::Error>> {
+    match raw {
+        None => Ok(8081),
+        Some(raw) => match raw.parse::<u16>() {
+            Ok(port) if port >= 1024 && raw.bytes().all(|b| b.is_ascii_digit()) => Ok(port),
+            _ => Err("Invalid VISIONCLAUDE_CORE_PORT".into()),
+        },
+    }
 }
 
 #[tokio::main]
@@ -64,8 +105,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if token.len() < 32 || token.len() > 4096 || !token.bytes().all(|b| b.is_ascii_graphic()) {
         return Err("Invalid MEDIA_TOKEN".into());
     }
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:8081").await?;
-    axum::serve(listener, app(token)).await?;
+    let port = core_port(std::env::var("VISIONCLAUDE_CORE_PORT").ok())?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    axum::serve(listener, app_with_env(token, channel::process_env())).await?;
     Ok(())
 }
 
@@ -127,5 +169,18 @@ mod tests {
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(value["recording_versions"], json!([]));
         assert_eq!(value["audio"], json!(false));
+        assert_eq!(value["claude_gateway"], json!(true));
+    }
+
+    #[test]
+    fn core_port_validation() {
+        assert_eq!(core_port(None).unwrap(), 8081);
+        assert_eq!(core_port(Some("18081".into())).unwrap(), 18081);
+        for bad in ["", "80", "1023", "65536", "+9000", "abc", " 9000"] {
+            assert!(core_port(Some(bad.into())).is_err(), "{bad}");
+        }
     }
 }
+
+#[cfg(test)]
+mod gateway_tests;
