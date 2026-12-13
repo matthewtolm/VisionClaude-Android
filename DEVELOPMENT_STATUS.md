@@ -15,6 +15,6 @@ Done (not yet pushed — see blockers):
 - Channel bug fixed: `/sessions` regex `\\.id` matched a literal backslash, so the saved-conversation catalog was always empty. Moved to `channel/session_catalog.ts` with Bun regression tests; Backend CI now runs all Bun tests (`bun test`).
 - docs/api-contract.md: inventory of Python HTTP/WSS/channel/storage contract for Rust parity tests.
 Tests actually run locally: `python3 -m unittest discover` in channel/ — 19 passed. `cargo fmt --check` passed; `cargo generate-lockfile` succeeded.
-Not run locally: cargo test/clippy (no C linker/glibc dev files on this machine), media Python tests (no pip/FastAPI/Pillow/ffmpeg), Bun tests (Bun not installed). These must pass in CI before merge.
-Blockers: (1) local toolchain — needs `build-essential python3-venv ffmpeg` or approval to install Bun/uv user-locally; (2) push — GitHub SSH key not available to this session, so commits are local only.
+Update after owner installed toolchain (same day): cargo fmt --check, cargo test --locked (2 passed), cargo clippy --locked -D warnings (clean); bun test 1.3.5 (8 passed incl. new catalog tests); media Python unittest on Python 3.14 venv (35 passed). CI on GitHub not yet observed by this session. channel/bun.lock now committed.
+Blockers: local toolchain resolved. Push from this session blocked (owner SSH key is passphrase-protected); proposed repo-scoped deploy key. Owner pushed 75043c0 manually.
 Next batch: Phase 8 persistent bounded request accounting in channel (authoritative), Rust Claude gateway + usage endpoints with contract tests.

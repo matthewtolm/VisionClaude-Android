@@ -2,7 +2,7 @@
 
 Use a dedicated unprivileged server account and install official Claude Code and Bun. Authenticate directly with the official CLI using claude auth login and verify using claude auth status. Do not copy Claude credentials into Docker or Android.
 
-Install channel dependencies with bun install in channel/. The dependency is not yet locked. Copy channel/mcp.example.json to a private config and replace the absolute path. Export VISIONCLAUDE_CHANNEL_TOKEN (random 32+ characters) into the Claude Code process environment and set the same value in the private Compose .env file. MEDIA_TOKEN must be a different random secret. Never commit these secrets.
+Install channel dependencies with bun install --frozen-lockfile in channel/ (channel/bun.lock pins the MCP SDK). Copy channel/mcp.example.json to a private config and replace the absolute path. Export VISIONCLAUDE_CHANNEL_TOKEN (random 32+ characters) into the Claude Code process environment and set the same value in the private Compose .env file. MEDIA_TOKEN must be a different random secret. Never commit these secrets.
 
 Run docker compose -f compose.yaml -f compose.claude.yaml up -d --build on Linux with a recent Compose version supporting !reset. This optional override uses host networking and binds the media gateway to loopback. The channel also binds loopback. Configure a separate HTTPS reverse proxy before connecting Android; do not expose the internal channel port.
 
