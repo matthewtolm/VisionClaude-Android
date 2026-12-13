@@ -25,6 +25,11 @@ libc = "0.2"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 # Streams file downloads (already a dependency of axum).
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+# Document library: read-only access to the worker's FTS5 page index (MIT; bundled SQLite,
+# public domain, built with FTS5 so it does not depend on the host library).
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+# Upload checksum (hashlib.sha256); RustCrypto, MIT/Apache-2.0, same `digest` as sha1.
+sha2 = "0.10"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

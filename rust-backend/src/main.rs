@@ -1,4 +1,5 @@
 mod channel;
+mod documents;
 mod error;
 mod files;
 mod garage;
@@ -33,6 +34,7 @@ pub struct AppState {
     token: Arc<str>,
     channel: ChannelClient,
     media: Arc<MediaState>,
+    documents: Arc<documents::DocumentsState>,
 }
 
 impl AppState {
@@ -103,6 +105,13 @@ const ROUTES: &[&str] = &[
     "/garage/{identifier}",
     "/parts",
     "/parts/{identifier}",
+    "/documents",
+    "/documents/{identifier}",
+    "/documents/{identifier}/original",
+    "/internal/documents",
+    "/internal/documents/search",
+    "/internal/documents/{identifier}/pages",
+    "/internal/documents/{identifier}/pages/{page}/image",
 ];
 
 /// Starlette path matching: a `{param}` matches one non-empty segment.
@@ -156,12 +165,24 @@ fn media_root(env: &EnvSource) -> PathBuf {
     }
 }
 
+#[cfg(test)]
 fn app_with_env(token: String, env: EnvSource) -> Router {
     let media = MediaState::new(media_root(&env));
     app_with_media(token, env, media)
 }
 
+#[cfg(test)]
 fn app_with_media(token: String, env: EnvSource, media: MediaState) -> Router {
+    let documents = Arc::new(documents::DocumentsState::new(&media.root, env.clone()));
+    app_with_state(token, env, media, documents)
+}
+
+fn app_with_state(
+    token: String,
+    env: EnvSource,
+    media: MediaState,
+    documents: Arc<documents::DocumentsState>,
+) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/capabilities", get(capabilities))
@@ -169,10 +190,12 @@ fn app_with_media(token: String, env: EnvSource, media: MediaState) -> Router {
         .merge(gateway::routes())
         .merge(media::routes())
         .merge(garage::routes())
+        .merge(documents::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(AppState {
             token: Arc::from(token),
+            documents,
             channel: ChannelClient::new(env),
             media: Arc::new(media),
         })
@@ -202,7 +225,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let port = core_port(std::env::var("VISIONCLAUDE_CORE_PORT").ok())?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
-    axum::serve(listener, app_with_env(token, channel::process_env())).await?;
+    let env = channel::process_env();
+    let media = MediaState::new(media_root(&env));
+    let documents = Arc::new(documents::DocumentsState::new(&media.root, env.clone()));
+    // Python's startup event: resume queued and interrupted extractions.
+    documents.extractor.ensure_started();
+    let app = app_with_state(token, env, media, documents);
+    // The peer address is needed for the loopback-only internal document routes.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 
