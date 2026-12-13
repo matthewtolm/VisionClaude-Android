@@ -143,7 +143,8 @@ private fun languageChecks() {
 
     val s = VoiceSettingsSnapshot()
     expect(!s.heyClaudeEnabled && !s.followUpListening && s.spokenResponses, "voice defaults")
-    expect(!s.copy(heyClaudeRequested = true).heyClaudeEnabled, "hey claude stays unavailable")
+    expect(s.copy(heyClaudeRequested = true).heyClaudeEnabled, "hey claude implemented, opt-in")
+    expect(!VoiceFeatures.HEY_CLAUDE_HARDWARE_VALIDATED, "hey claude not claimed hardware-validated")
     expect(s.resolveResponseLanguage("es-MX", "en-US") == "es-MX", "response follows spoken")
     expect(s.copy(responseLanguageTag = "de").resolveResponseLanguage("es-MX", "en-US") == "de", "fixed response wins")
     expect(s.resolveResponseLanguage(null, "fr-FR") == "fr-FR", "falls back to system")

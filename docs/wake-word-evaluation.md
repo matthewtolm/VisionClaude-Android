@@ -1,4 +1,4 @@
-# Wake-word engine evaluation (Phase 9, owner decision pending)
+# Wake-word engine evaluation (Phase 9, owner decided 2026-12-13)
 
 Researched 2026-12-13 from the projects' official pages. "Not confirmed" means the pages read did not state it. Licensing must be re-checked before shipping a model.
 
@@ -34,3 +34,11 @@ Findings that shape the Android design:
 - The Ukrainian nano model has no `[unk]` and its grammar mode produced garbage, so Ukrainian uses unrestricted recognition (higher CPU/battery than grammar mode; to be measured).
 - Grammar strings must be passed as UTF-8 JSON (`ensure_ascii=False`); escaped `\u` sequences are treated as unknown words.
 - Vosk small models need roughly 300 MB RAM each at runtime; enabling both ru and uk at once may be too heavy for always-on use. Measure on the owner's phone.
+
+## Android implementation (batch 3, implemented, NOT hardware-validated)
+Implemented exactly with the lab settings above; see docs/voice-foundation.md "Wake phrases" for the design.
+- English: sherpa-onnx 2.0.4 static-link AAR (GitHub release, SHA-256 `0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087`), int8 KWS model bundled in the APK from `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2` (SHA-256 `f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a`), both fetched and verified by the assembly script.
+- Russian / Ukrainian: `com.alphacephei:vosk-android:0.3.75` + `net.java.dev.jna:jna:5.18.1` (Maven Central). Models downloaded in-app on explicit request and verified: `vosk-model-small-ru-0.22.zip` SHA-256 `961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4` (46,236,750 bytes), `vosk-model-small-uk-v3-nano.zip` SHA-256 `d6b50be0a2d20f891720f3a83c98290bb2d396fd666142dbf716e8ad302f8233` (77,622,640 bytes).
+- arm64-v8a only; estimated APK growth ≈ +43 MB.
+- Thresholds are constants (`WakeDefaults`) and editable in the Voice dialog's developer tuning for hardware tests; local detection / false-trigger counters support the owner's test.
+- Still open: real voices and accents, false-trigger rate, battery/CPU/memory (Ukrainian unrestricted recognition; ru+uk together), glasses microphone, screen-off behaviour, Hey Meta coexistence. If Vosk proves too heavy, the custom-trained ru/uk model fallback remains an owner decision.
