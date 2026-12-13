@@ -581,6 +581,8 @@ dependencies = [
  "tokio",
  "tower",
  "uuid",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

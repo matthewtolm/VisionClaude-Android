@@ -1130,3 +1130,25 @@ async fn unknown_routes_match_fastapi() {
     let reply = get_(&app, "/claude/messages").await;
     assert_error(&reply, 405, "Method Not Allowed");
 }
+
+#[tokio::test]
+async fn empty_identifier_segments_are_unrouted() {
+    let app = env_app(&[]);
+    for (method, path) in [
+        (Method::GET, "/claude/replies/"),
+        (Method::POST, "/claude/replies//ack"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}

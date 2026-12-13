@@ -3,10 +3,13 @@
 //! applied, fit within 1280x1280 (never enlarged), re-encoded at quality 80,
 //! encoded size at most 1 MiB.
 
-use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
+use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageDecoder};
-use std::io::Cursor;
+use image::metadata::Orientation;
+use image::{DynamicImage, GrayImage, RgbImage};
+use zune_core::bytestream::ZCursor;
+use zune_core::colorspace::ColorSpace;
+use zune_core::options::DecoderOptions;
 
 pub const MAX_PIXELS: u64 = 2_100_000;
 pub const MAX_SIDE: u32 = 1280;
@@ -44,17 +47,8 @@ pub fn thumbnail_size(width: u32, height: u32, max_w: u32, max_h: u32) -> Option
 
 /// Returns the normalized JPEG bytes, or `None` for "Invalid JPEG".
 pub fn normalize(data: &[u8]) -> Option<Vec<u8>> {
-    // Pillow's JPEG plugin only accepts the SOI marker followed by a marker byte.
-    if !data.starts_with(b"\xff\xd8\xff") {
-        return None;
-    }
-    let mut decoder = JpegDecoder::new(Cursor::new(data)).ok()?;
-    let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return None;
-    }
-    let orientation = decoder.orientation().ok()?;
-    let mut image = DynamicImage::from_decoder(decoder).ok()?;
+    let (image, orientation) = decode_strict(data)?;
+    let mut image = image;
     image.apply_orientation(orientation);
     let mut rgb = image.into_rgb8();
     if let Some((w, h)) = thumbnail_size(rgb.width(), rgb.height(), MAX_SIDE, MAX_SIDE) {
@@ -65,6 +59,72 @@ pub fn normalize(data: &[u8]) -> Option<Vec<u8>> {
         .encode_image(&rgb)
         .ok()?;
     (output.len() <= MAX_ENCODED_BYTES).then_some(output)
+}
+
+/// Strict JPEG decode. Pillow refuses truncated or corrupt scans and streams
+/// that end before the EOI marker ("image file is truncated"), so this uses
+/// zune-jpeg in strict mode and additionally requires an EOI marker after the
+/// first SOS. The pixel limit is checked from the frame header before any
+/// pixel data is decoded.
+fn decode_strict(data: &[u8]) -> Option<(DynamicImage, Orientation)> {
+    // Pillow's JPEG plugin only accepts the SOI marker followed by a marker byte.
+    if !data.starts_with(b"\xff\xd8\xff") {
+        return None;
+    }
+    let options = DecoderOptions::default()
+        .set_strict_mode(true)
+        .set_max_width(65535)
+        .set_max_height(65535);
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(data), options);
+    decoder.decode_headers().ok()?;
+    let (width, height) = decoder.dimensions()?;
+    if (width as u64) * (height as u64) > MAX_PIXELS {
+        return None;
+    }
+    let luma = decoder.input_colorspace()? == ColorSpace::Luma;
+    let out = if luma {
+        ColorSpace::Luma
+    } else {
+        ColorSpace::RGB
+    };
+    decoder.set_options(options.jpeg_set_out_colorspace(out));
+    let pixels = decoder.decode().ok()?;
+    if !has_eoi_after_scan(data) {
+        return None;
+    }
+    let (width, height) = (u32::try_from(width).ok()?, u32::try_from(height).ok()?);
+    let image = if luma {
+        DynamicImage::ImageLuma8(GrayImage::from_raw(width, height, pixels)?)
+    } else {
+        DynamicImage::ImageRgb8(RgbImage::from_raw(width, height, pixels)?)
+    };
+    let orientation = decoder
+        .exif()
+        .and_then(|chunk| Orientation::from_exif_chunk(chunk))
+        .unwrap_or(Orientation::NoTransforms);
+    Some((image, orientation))
+}
+
+/// Walks the marker segments to the first SOS, then looks for EOI in the
+/// entropy-coded data (where 0xFF bytes are always stuffed or RST markers).
+fn has_eoi_after_scan(data: &[u8]) -> bool {
+    let mut i = 2;
+    while i + 4 <= data.len() {
+        if data[i] != 0xff {
+            return false;
+        }
+        let marker = data[i + 1];
+        if marker == 0xff {
+            i += 1;
+            continue;
+        }
+        let length = usize::from(u16::from_be_bytes([data[i + 2], data[i + 3]]));
+        if marker == 0xda {
+            return data[i + 2..].windows(2).any(|w| w == [0xff, 0xd9]);
+        }
+        i += 2 + length;
+    }
+    false
 }
 
 /// Standard base64 with padding (Python `base64.b64encode`).
@@ -92,7 +152,7 @@ pub fn base64(data: &[u8]) -> String {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use image::{Rgb, RgbImage};
+    use image::Rgb;
 
     pub fn jpeg(width: u32, height: u32) -> Vec<u8> {
         let img = RgbImage::from_fn(width, height, |x, y| {
@@ -185,6 +245,15 @@ pub mod tests {
         assert!(normalize(&png_like).is_none());
         // 1500 x 1500 = 2.25 MP > 2.1 MP.
         assert!(normalize(&jpeg(1500, 1500)).is_none());
+        // Truncated scans and a missing EOI marker are rejected, as in Pillow.
+        let valid = jpeg(256, 256);
+        assert!(normalize(&valid).is_some());
+        assert!(normalize(&valid[..valid.len() - 2]).is_none());
+        assert!(normalize(&valid[..valid.len() / 2]).is_none());
+        // Trailing bytes after EOI are tolerated.
+        let mut trailing = valid.clone();
+        trailing.extend_from_slice(b"trailer");
+        assert!(normalize(&trailing).is_some());
         // Exactly at the limit is accepted.
         assert!(normalize(&jpeg(2100, 1000)).is_some());
     }

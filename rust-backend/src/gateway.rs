@@ -41,6 +41,16 @@ fn no_store(value: Value) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 
+/// Starlette's `{identifier}` never matches an empty segment: such paths are
+/// unrouted (404, before authentication) rather than invalid UUIDs.
+fn route_segment(raw: &str) -> Result<()> {
+    if raw.is_empty() {
+        Err(ApiError::new(StatusCode::NOT_FOUND, "Not Found"))
+    } else {
+        Ok(())
+    }
+}
+
 fn path_uuid(raw: &str) -> Result<String> {
     uuid::Uuid::parse_str(raw)
         .map(|id| id.hyphenated().to_string())
@@ -162,6 +172,7 @@ async fn reply(
     headers: HeaderMap,
     Path(identifier): Path<String>,
 ) -> Result<Response> {
+    route_segment(&identifier)?;
     state.authorize(&headers)?;
     let identifier = path_uuid(&identifier)?;
     let result = channel(&state)
@@ -185,6 +196,7 @@ async fn ack(
     headers: HeaderMap,
     Path(identifier): Path<String>,
 ) -> Result<Response> {
+    route_segment(&identifier)?;
     state.authorize(&headers)?;
     let identifier = path_uuid(&identifier)?;
     let result = channel(&state)

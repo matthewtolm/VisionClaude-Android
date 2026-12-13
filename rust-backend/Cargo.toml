@@ -15,6 +15,10 @@ http-body-util = "0.1"
 form_urlencoded = "1"
 uuid = { version = "1", default-features = false, features = ["std"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Used directly (already a dependency of `image`) to decode in strict mode:
+# truncated or corrupt scans are rejected, as Pillow does.
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
+zune-core = { version = "0.5", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
