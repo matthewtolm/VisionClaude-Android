@@ -81,7 +81,7 @@ test('garage tools are listed alongside reply/get_image, without deletion', asyn
   await startChannel()
   const { result } = await rpc('tools/list', {})
   const names = result.tools.map((t: any) => t.name)
-  expect(names).toEqual(['reply', 'get_image', 'garage_list', 'garage_get', 'garage_upsert', 'garage_set_active', 'garage_add_repair', 'vin_inspect'])
+  expect(names).toEqual(['reply', 'get_image', 'garage_list', 'garage_get', 'garage_upsert', 'garage_set_active', 'garage_add_repair', 'vin_inspect', 'vin_decode'])
   expect(names.some((n: string) => n.includes('delete'))).toBe(false)
 }, 20000)
 

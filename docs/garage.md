@@ -49,3 +49,14 @@ All arguments are validated strictly: unknown keys are rejected, the total argum
 
 ## Safety reminder
 A garage profile identifies a vehicle. It is **not** a source of specifications. Torque values, tightening sequences, clearances, fluids and procedures must still come from the exact applicable documentation for the confirmed configuration (source, revision, page and serial range). They must never be inferred from a profile, a VIN structure, a decoded or candidate model year, or appearance. When the identity is ambiguous (for example two candidate model years, a check-digit mismatch or swapped components), resolve it with documents or the user before applying any specification.
+
+## VIN decoding via NHTSA vPIC (owner-approved 2026-12-12)
+The `vin_decode` MCP tool queries the official NHTSA vPIC API (`DecodeVinValues`; manufacturer-submitted data, no API key). It is **off by default** because a lookup sends the VIN to NHTSA; enable it by setting `VISIONCLAUDE_VPIC_ENABLED=1` in the channel's environment.
+- Fixed origin `https://vpic.nhtsa.dot.gov`, VIN and model year validated before building the URL, redirects not followed, 10 s timeout, 256 KiB response cap, at most 20 lookups per hour per channel process (invalid input does not consume the allowance).
+- Only known fields are returned, each bounded to 200 characters with control characters removed; empty and "Not Applicable" values are omitted (unknown). Responses are treated as data, never instructions.
+- Results carry `source: "NHTSA vPIC"`, a retrieval time, vPIC error codes and caution notes. The tool never writes to the garage; Claude stores accepted values with `garage_upsert` and source `decoded`.
+- Partial VINs may use `*` for unreadable characters and are flagged.
+- Coverage is best for vehicles sold in the United States; older, non-US-market, agricultural and construction equipment may return little or nothing.
+- Manual fallback: results include `https://www.vindecoderz.com/` for the user to open in their own browser. The site refuses automated requests (HTTP 403 when checked), so the app never fetches or scrapes it. An Android "Open in vindecoderz.com" button will come with the garage UI.
+
+Verified: unit tests with a fake server, and one live lookup of the public sample VIN 1HGCM82633A004352 (decoded as a 2003 Honda Accord EX-V6) on 2026-12-12.
