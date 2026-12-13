@@ -21,10 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal --component clippy
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - name: Format
+        run: cargo +stable fmt --check
       - name: Test
-        run: cargo +stable test
+        run: cargo +stable test --locked
       - name: Lint
-        run: cargo +stable clippy --all-targets -- -D warnings
+        run: cargo +stable clippy --locked --all-targets -- -D warnings
       - name: Build release
-        run: cargo +stable build --release
+        run: cargo +stable build --locked --release

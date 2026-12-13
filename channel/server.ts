@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { realpathSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 
 import { RequestBudget, readLimits } from './request_budget'
+import { pointerName, validPointerContents, SESSION_NAME } from './session_catalog'
 const budget = new RequestBudget(() => performance.now(), readLimits(process.env))
 
 const token = process.env.VISIONCLAUDE_CHANNEL_TOKEN ?? ''
@@ -35,7 +36,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
   return { content: [{ type: 'text', text: 'Reply queued' }] }
 })
 const configuredName = process.env.VISIONCLAUDE_ACTIVE_SESSION ?? ''
-const activeName = /^[A-Za-z0-9_-]{1,64}$/.test(configuredName) ? configuredName : null
+const activeName = SESSION_NAME.test(configuredName) ? configuredName : null
 function usageSuspended(): boolean {
   try {
     const root = join(homedir(), '.visionclaude')
@@ -81,12 +82,13 @@ Bun.serve({
         }
         const names: string[] = []
         for (const file of readdirSync(directory).sort()) {
-          if (!/^[A-Za-z0-9_-]{1,64}\\.id$/.test(file)) continue
+          const name = pointerName(file)
+          if (name === null) continue
           const target = join(directory, file)
           const stat = lstatSync(target)
           if (!stat.isFile() || stat.size > 64) continue
-          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(readFileSync(target, 'utf8').trim())) continue
-          names.push(file.slice(0, -3))
+          if (!validPointerContents(readFileSync(target, 'utf8'))) continue
+          names.push(name)
           if (names.length > 1000) return new Response(null, { status: 503 })
         }
         return Response.json({ sessions: names }, { headers: { 'Cache-Control': 'no-store' } })
