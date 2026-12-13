@@ -18,7 +18,7 @@ Status snapshot at handover; see DEVELOPMENT_STATUS.md for evidence. Implemented
 |13|Mechanical service, torque, procedures|Planned|
 |14|Vehicle diagnostics (OBD-II + heavy-duty J1939/J1708)|Planned; owner requested writes/resets/actuation — scope and adapter awaiting owner answers|
 |15|Multilingual documentation/full PDF translation|Document library foundation done 2026-12-13 (upload, extraction, search, page images); translation not started|
-|16|Real-time language translation|Planned; owner chose Firefox/Bergamot models (ML Kit fallback)|
+|16|Real-time language translation|Feasibility done 2026-12-13 (docs/translation-engine.md): Bergamot builds for arm64-v8a (8.4 MB .so), arm64 output correct under qemu, JNI + pinned ru/uk<->en model install verified on a PC JVM; Kotlin layer compiles, off until CI packages the .so. Conditional go; device latency/memory test next (ML Kit fallback)|
 |17|YouTube/Kick/Twitch/custom RTMP streaming|Planned|
 |18|3D scanning/reconstruction|Planned|
 |19|Final Android UI|Planned|
