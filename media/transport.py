@@ -16,13 +16,17 @@ session_lock = asyncio.Lock()
 def validated_frame(data):
     if len(data) > 2 * 1024 * 1024:
         raise ValueError("Frame too large")
-    with Image.open(io.BytesIO(data), formats=["JPEG"]) as image:
-        if image.width * image.height > 2_100_000:
-            raise ValueError("Frame dimensions too large")
-        image.load()
-        out = io.BytesIO()
-        image.convert("RGB").save(out, "JPEG", quality=85)
-        return out.getvalue()
+    try:
+        with Image.open(io.BytesIO(data), formats=["JPEG"]) as image:
+            if image.width * image.height > 2_100_000:
+                raise ValueError("Frame dimensions too large")
+            image.load()
+            out = io.BytesIO()
+            image.convert("RGB").save(out, "JPEG", quality=85)
+            return out.getvalue()
+    except Image.DecompressionBombError as error:
+        # Pillow refuses headers above twice MAX_IMAGE_PIXELS; treat as any invalid frame (1008).
+        raise ValueError("Frame dimensions too large") from error
 
 @router.websocket("/ws/media")
 async def media_socket(ws: WebSocket):

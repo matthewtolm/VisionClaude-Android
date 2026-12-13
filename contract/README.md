@@ -122,6 +122,11 @@ and a Rust unit test (`media_tests.rs`) pins the behaviour:
   multipart length and the connection is dropped). Rust answers 200 with the
   whole file when ranges remain disjoint after Starlette's merge.
 
+Fixed in Python 2026-12-13 (media/test_invalid_manifests.py): the three items above about
+non-string segment ids, non-string marker sources and oversized frame headers now
+behave as Rust does (skip / 409 / skipped / close 1008). The multi-range item is a
+Starlette limitation and remains.
+
 Resolved 2026-12-12: the Batch 2 `/claude/usage` shape was
 implemented in Python, and the Python channel-port check now accepts ASCII
 digits only (`raw.isascii() and raw.isdigit()`); it previously crashed with a
