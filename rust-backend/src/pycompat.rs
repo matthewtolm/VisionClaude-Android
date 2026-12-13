@@ -102,16 +102,19 @@ fn py_int_base16(text: &str) -> Option<u128> {
     Some(value)
 }
 
-/// Pydantic v2 (lax mode) `float` from a query string: surrounding Unicode
-/// whitespace is trimmed, single underscores between characters are removed,
-/// then the text is parsed as a Rust `f64` (which, like pydantic, accepts
+/// Pydantic v2 (lax mode) `float` from a query string: without underscores,
+/// surrounding Unicode whitespace is trimmed; with underscores, the text is
+/// not trimmed and single underscores between characters are removed; then the text is parsed as a Rust `f64` (which, like pydantic, accepts
 /// `inf`, `infinity` and `nan` in any case, with an optional sign).
 pub fn pydantic_float(raw: &str) -> Option<f64> {
-    let s = raw.trim();
-    if s.starts_with('_') || s.ends_with('_') || s.contains("__") {
-        return None;
+    if raw.contains('_') {
+        // With underscores pydantic does not trim: " 1_0" is rejected.
+        if raw.starts_with('_') || raw.ends_with('_') || raw.contains("__") {
+            return None;
+        }
+        return raw.replace('_', "").parse::<f64>().ok();
     }
-    s.replace('_', "").parse::<f64>().ok()
+    raw.trim().parse::<f64>().ok()
 }
 
 /// Pydantic v2 (lax mode) `int` from a query string: trimmed, an all-zero
@@ -258,6 +261,9 @@ mod tests {
             ("1e", None),
             ("\u{1c}1", None),
             ("\u{661}", None),
+            (" 1_0", None),
+            ("1_0 ", None),
+            ("1_0e-1", Some(1.0)),
         ] {
             assert_eq!(pydantic_float(raw), expected, "{raw:?}");
         }
@@ -323,5 +329,4 @@ mod tests {
         assert_eq!(py_float_repr(1765606375.0), "1765606375.0");
         assert_eq!(py_float_repr(1765606375.1234567), "1765606375.1234567");
     }
-
 }

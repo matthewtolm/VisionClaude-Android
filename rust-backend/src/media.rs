@@ -68,7 +68,7 @@ impl MediaState {
         Self {
             root,
             recorder: RecorderConfig::default(),
-            disk: Arc::new(|path| files::disk_usage(path)),
+            disk: Arc::new(files::disk_usage),
             merge_lock: Arc::new(Mutex::new(())),
             thumbnails: Arc::new(Semaphore::new(THUMBNAIL_SLOTS)),
             session_lock: Arc::new(Mutex::new(())),
@@ -88,7 +88,8 @@ where
     H: axum::handler::Handler<T, AppState>,
     T: 'static,
 {
-    get(handler).head(|| async { ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed") })
+    get(handler)
+        .head(|| async { ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed") })
 }
 
 pub fn routes() -> Router<AppState> {
@@ -188,10 +189,14 @@ fn path_uuid_into(raw: &str, errors: &mut Vec<Value>) -> String {
 async fn spawned<T: Send + 'static>(
     future: impl std::future::Future<Output = Result<T>> + Send + 'static,
 ) -> Result<T> {
-    tokio::spawn(future).await.unwrap_or_else(|_| Err(ApiError::internal()))
+    tokio::spawn(future)
+        .await
+        .unwrap_or_else(|_| Err(ApiError::internal()))
 }
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
     tokio::task::spawn_blocking(work)
         .await
         .unwrap_or_else(|_| Err(ApiError::internal()))
@@ -221,9 +226,14 @@ async fn post_photo(
     if !(allowed.contains(&contrast) && allowed.contains(&brightness)) {
         return Err(ApiError::unprocessable("Enhancement outside allowed range"));
     }
-    let content_type = headers.get(header::CONTENT_TYPE).map(|v| latin1(v.as_bytes()));
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .map(|v| latin1(v.as_bytes()));
     if content_type.as_deref() != Some("image/jpeg") {
-        return Err(ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "JPEG required"));
+        return Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "JPEG required",
+        ));
     }
     let data = read_body(body, MAX_PHOTO_BYTES, "Image too large").await?;
     let root = state.media.root.clone();
@@ -262,22 +272,54 @@ async fn serve(
     Ok(files::file_response(&target, media_type, headers).await)
 }
 
-async fn get_photo(State(state): State<AppState>, headers: HeaderMap, UrlPath(raw): UrlPath<String>) -> Result<Response> {
+async fn get_photo(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    UrlPath(raw): UrlPath<String>,
+) -> Result<Response> {
     let path = |m: &MediaState, id: &str| m.root.join(format!("{id}.jpg"));
-    serve(&state, &headers, &raw, path, "Photo not found", "image/jpeg").await
+    serve(
+        &state,
+        &headers,
+        &raw,
+        path,
+        "Photo not found",
+        "image/jpeg",
+    )
+    .await
 }
 
-async fn get_video(State(state): State<AppState>, headers: HeaderMap, UrlPath(raw): UrlPath<String>) -> Result<Response> {
+async fn get_video(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    UrlPath(raw): UrlPath<String>,
+) -> Result<Response> {
     let path = |m: &MediaState, id: &str| m.videos().join(format!("{id}.mp4"));
     serve(&state, &headers, &raw, path, "Video not found", "video/mp4").await
 }
 
-async fn get_recording(State(state): State<AppState>, headers: HeaderMap, UrlPath(raw): UrlPath<String>) -> Result<Response> {
+async fn get_recording(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    UrlPath(raw): UrlPath<String>,
+) -> Result<Response> {
     let path = |m: &MediaState, id: &str| m.videos().join(format!("{id}.session.json"));
-    serve(&state, &headers, &raw, path, "Recording not found", "application/json").await
+    serve(
+        &state,
+        &headers,
+        &raw,
+        path,
+        "Recording not found",
+        "application/json",
+    )
+    .await
 }
 
-async fn thumbnail(State(state): State<AppState>, headers: HeaderMap, UrlPath(raw): UrlPath<String>) -> Result<Response> {
+async fn thumbnail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    UrlPath(raw): UrlPath<String>,
+) -> Result<Response> {
     route_segment(&raw)?;
     state.authorize(&headers)?;
     let id = path_uuid(&raw)?;
@@ -300,8 +342,16 @@ async fn thumbnail(State(state): State<AppState>, headers: HeaderMap, UrlPath(ra
             .args(["-nostdin", "-v", "error", "-threads", "1", "-i"])
             .arg(&target)
             .args([
-                "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=320:180:force_original_aspect_ratio=decrease",
-                "-q:v", "5", "-threads", "1",
+                "-map",
+                "0:v:0",
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=320:180:force_original_aspect_ratio=decrease",
+                "-q:v",
+                "5",
+                "-threads",
+                "1",
             ])
             .arg(&output)
             .output()
@@ -315,7 +365,10 @@ async fn thumbnail(State(state): State<AppState>, headers: HeaderMap, UrlPath(ra
     })
     .await?;
     Ok((
-        [(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")],
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
         image,
     )
         .into_response())
@@ -349,7 +402,11 @@ fn iterated(value: &Value) -> Option<&[Value]> {
 /// raise `AttributeError` in Python (an unhandled 500 there; see the known
 /// divergences in contract/README.md).
 fn segment_id(segment: &Value) -> Option<String> {
-    segment.as_object()?.get("id")?.as_str().and_then(pycompat::py_uuid)
+    segment
+        .as_object()?
+        .get("id")?
+        .as_str()
+        .and_then(pycompat::py_uuid)
 }
 
 fn segment_ids(segments: &Value) -> Option<Vec<String>> {
@@ -360,7 +417,11 @@ fn segment_ids(segments: &Value) -> Option<Vec<String>> {
 // Recordings listing and merge
 // ---------------------------------------------------------------------------
 
-async fn list_recordings(State(state): State<AppState>, headers: HeaderMap, uri: Uri) -> Result<Response> {
+async fn list_recordings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response> {
     state.authorize(&headers)?;
     let query = Query::parse(&uri);
     let mut errors = Vec::new();
@@ -371,11 +432,17 @@ async fn list_recordings(State(state): State<AppState>, headers: HeaderMap, uri:
         return Err(ApiError::unprocessable("Invalid pagination"));
     }
     let directory = state.media.videos();
-    let body = blocking(move || Ok(recordings_page(&directory, limit as usize, offset as usize))).await?;
+    let body =
+        blocking(move || Ok(recordings_page(&directory, limit as usize, offset as usize))).await?;
     Ok(Json(body).into_response())
 }
 
-fn recording_entry(directory: &Path, path: &Path, identifier: &str, modified_ns: i128) -> Option<Value> {
+fn recording_entry(
+    directory: &Path,
+    path: &Path,
+    identifier: &str,
+    modified_ns: i128,
+) -> Option<Value> {
     if std::fs::metadata(path).ok()?.len() > MAX_MANIFEST_BYTES {
         return None;
     }
@@ -432,7 +499,11 @@ pub fn recordings_page(directory: &Path, limit: usize, offset: usize) -> Value {
     json!({"recordings": results, "next_offset": next})
 }
 
-async fn merge_recording(State(state): State<AppState>, headers: HeaderMap, UrlPath(raw): UrlPath<String>) -> Result<Response> {
+async fn merge_recording(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    UrlPath(raw): UrlPath<String>,
+) -> Result<Response> {
     route_segment(&raw)?;
     state.authorize(&headers)?;
     let id = path_uuid(&raw)?;
@@ -461,7 +532,10 @@ async fn merge_locked(media: &MediaState, identifier: &str, manifest: &Path) -> 
     let session = session.as_object().ok_or_else(ApiError::internal)?;
     let status = session.get("status").ok_or_else(ApiError::internal)?;
     if !status.as_str().is_some_and(|s| FINALIZED.contains(&s)) {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Recording not finalized"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Recording not finalized",
+        ));
     }
     let ids = session
         .get("segments")
@@ -470,7 +544,10 @@ async fn merge_locked(media: &MediaState, identifier: &str, manifest: &Path) -> 
     if ids.is_empty() || ids.len() > MAX_SEGMENTS {
         return Err(ApiError::unprocessable("Unsupported segment count"));
     }
-    let paths: Vec<PathBuf> = ids.iter().map(|i| directory.join(format!("{i}.mp4"))).collect();
+    let paths: Vec<PathBuf> = ids
+        .iter()
+        .map(|i| directory.join(format!("{i}.mp4")))
+        .collect();
     if !paths.iter().all(|p| files::is_file(p)) {
         return Err(ApiError::new(StatusCode::CONFLICT, "Segment missing"));
     }
@@ -486,7 +563,10 @@ async fn merge_locked(media: &MediaState, identifier: &str, manifest: &Path) -> 
     }
     let free = (media.disk)(&directory).map_err(internal)?.free;
     if u128::from(free) < u128::from(total) * 2 + u128::from(MERGE_RESERVE) {
-        return Err(ApiError::new(StatusCode::INSUFFICIENT_STORAGE, "Insufficient storage"));
+        return Err(ApiError::new(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "Insufficient storage",
+        ));
     }
     let output_id = uuid::Uuid::new_v4().to_string();
     let work = TempDir(files::mkdtemp(&directory).map_err(internal)?);
@@ -494,14 +574,25 @@ async fn merge_locked(media: &MediaState, identifier: &str, manifest: &Path) -> 
     for (i, path) in paths.iter().enumerate() {
         std::fs::hard_link(path, work.0.join(format!("{i}.mp4"))).map_err(internal)?;
     }
-    let text: String = (0..paths.len()).map(|i| format!("file '{i}.mp4'\n")).collect();
+    let text: String = (0..paths.len())
+        .map(|i| format!("file '{i}.mp4'\n"))
+        .collect();
     std::fs::write(&listing, text).map_err(internal)?;
     let output = work.0.join("merged.mp4");
     let unable = || ApiError::unprocessable("Unable to merge segments");
     let mut audio_flags = Vec::with_capacity(paths.len());
     for path in &paths {
         let probe = Run::new("ffprobe", PROBE_TIMEOUT)
-            .args(["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "json"])
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "stream=codec_name",
+                "-of",
+                "json",
+            ])
             .arg(path)
             .capture()
             .output()
@@ -520,9 +611,20 @@ async fn merge_locked(media: &MediaState, identifier: &str, manifest: &Path) -> 
         ));
     }
     Run::new("ffmpeg", CONCAT_TIMEOUT)
-        .args(["-nostdin", "-v", "error", "-xerror", "-f", "concat", "-safe", "1", "-i"])
+        .args([
+            "-nostdin", "-v", "error", "-xerror", "-f", "concat", "-safe", "1", "-i",
+        ])
         .arg(&listing)
-        .args(["-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart"])
+        .args([
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0?",
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+        ])
         .arg(&output)
         .output()
         .await
@@ -571,13 +673,21 @@ async fn storage(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
         let directory = media.videos();
         let (mut merged_bytes, mut merged_count) = (0u64, 0u64);
         for name in files::glob_suffix(&directory, ".merged.json") {
-            let Some(identifier) = name.strip_suffix(".merged.json").and_then(pycompat::py_uuid) else {
+            let Some(identifier) = name
+                .strip_suffix(".merged.json")
+                .and_then(pycompat::py_uuid)
+            else {
                 continue;
             };
             let Some(data) = read_json(&directory.join(&name)) else {
                 continue;
             };
-            if data.as_object().and_then(|d| d.get("id")).and_then(Value::as_str) != Some(&identifier) {
+            if data
+                .as_object()
+                .and_then(|d| d.get("id"))
+                .and_then(Value::as_str)
+                != Some(&identifier)
+            {
                 continue;
             }
             let video = directory.join(format!("{identifier}.mp4"));
@@ -612,7 +722,10 @@ enum Marker {
 
 fn cleanup_marker(directory: &Path, name: &str, cutoff: f64) -> Marker {
     let marker = directory.join(name);
-    let Some(identifier) = name.strip_suffix(".merged.json").and_then(pycompat::py_uuid) else {
+    let Some(identifier) = name
+        .strip_suffix(".merged.json")
+        .and_then(pycompat::py_uuid)
+    else {
         return Marker::Skipped;
     };
     if files::is_symlink(&marker) {
@@ -633,14 +746,20 @@ fn cleanup_marker(directory: &Path, name: &str, cutoff: f64) -> Marker {
     }
     // uuid.UUID(data["source"]): missing/null/invalid string are skipped; other
     // types raise AttributeError in Python (500; known divergence).
-    if data.get("source").and_then(Value::as_str).and_then(pycompat::py_uuid).is_none() {
+    if data
+        .get("source")
+        .and_then(Value::as_str)
+        .and_then(pycompat::py_uuid)
+        .is_none()
+    {
         return Marker::Skipped;
     }
     let video = directory.join(format!("{identifier}.mp4"));
     if files::is_symlink(&video) || !files::is_file(&video) {
         return Marker::Ignored;
     }
-    let (Ok(video_meta), Ok(marker_meta)) = (std::fs::metadata(&video), std::fs::metadata(&marker)) else {
+    let (Ok(video_meta), Ok(marker_meta)) = (std::fs::metadata(&video), std::fs::metadata(&marker))
+    else {
         return Marker::Skipped;
     };
     if files::mtime(&video_meta).max(files::mtime(&marker_meta)) > cutoff {
@@ -655,7 +774,11 @@ fn cleanup_marker(directory: &Path, name: &str, cutoff: f64) -> Marker {
     }
 }
 
-async fn cleanup_merged(State(state): State<AppState>, headers: HeaderMap, uri: Uri) -> Result<Response> {
+async fn cleanup_merged(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response> {
     state.authorize(&headers)?;
     let mut errors = Vec::new();
     let confirm = Query::parse(&uri).bool("confirm", false, &mut errors);
@@ -702,7 +825,10 @@ enum DeleteCheck {
     Http(ApiError),
 }
 
-fn manifest_segments(path: &Path, own: Option<&str>) -> std::result::Result<HashSet<String>, DeleteCheck> {
+fn manifest_segments(
+    path: &Path,
+    own: Option<&str>,
+) -> std::result::Result<HashSet<String>, DeleteCheck> {
     let meta = std::fs::metadata(path).map_err(|_| DeleteCheck::Invalid)?;
     if files::is_symlink(path) || meta.len() > MAX_MANIFEST_BYTES {
         return Err(DeleteCheck::Invalid);
@@ -728,7 +854,11 @@ fn manifest_segments(path: &Path, own: Option<&str>) -> std::result::Result<Hash
     Ok(ids.into_iter().collect())
 }
 
-fn validate_delete(directory: &Path, manifest_name: &str, identifier: &str) -> std::result::Result<Vec<PathBuf>, DeleteCheck> {
+fn validate_delete(
+    directory: &Path,
+    manifest_name: &str,
+    identifier: &str,
+) -> std::result::Result<Vec<PathBuf>, DeleteCheck> {
     let manifest = directory.join(manifest_name);
     if files::is_symlink(&manifest) {
         return Err(DeleteCheck::Invalid);
@@ -754,7 +884,10 @@ fn validate_delete(directory: &Path, manifest_name: &str, identifier: &str) -> s
             )));
         }
     }
-    let paths: Vec<PathBuf> = ids.iter().map(|sid| directory.join(format!("{sid}.mp4"))).collect();
+    let paths: Vec<PathBuf> = ids
+        .iter()
+        .map(|sid| directory.join(format!("{sid}.mp4")))
+        .collect();
     if paths.iter().any(|p| files::is_symlink(p)) {
         return Err(DeleteCheck::Invalid);
     }
@@ -790,10 +923,13 @@ async fn delete_recording(
         if !files::is_file(&manifest) {
             return Err(ApiError::new(StatusCode::NOT_FOUND, "Recording not found"));
         }
-        let paths = validate_delete(&directory, &manifest_name, &identifier).map_err(|e| match e {
-            DeleteCheck::Invalid => ApiError::new(StatusCode::CONFLICT, "Unable to validate recording"),
-            DeleteCheck::Http(error) => error,
-        })?;
+        let paths =
+            validate_delete(&directory, &manifest_name, &identifier).map_err(|e| match e {
+                DeleteCheck::Invalid => {
+                    ApiError::new(StatusCode::CONFLICT, "Unable to validate recording")
+                }
+                DeleteCheck::Http(error) => error,
+            })?;
         let incomplete = |_| {
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,

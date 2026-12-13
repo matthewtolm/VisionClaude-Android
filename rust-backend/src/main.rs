@@ -74,8 +74,65 @@ async fn capabilities(State(state): State<AppState>, headers: HeaderMap) -> Resp
         .into_response()
 }
 
-async fn not_found() -> ApiError {
-    ApiError::new(StatusCode::NOT_FOUND, "Not Found")
+/// Every route pattern, for Starlette's `redirect_slashes` emulation.
+const ROUTES: &[&str] = &[
+    "/health",
+    "/capabilities",
+    "/ws/media",
+    "/claude/status",
+    "/claude/messages",
+    "/claude/vision",
+    "/claude/replies/{identifier}",
+    "/claude/replies/{identifier}/ack",
+    "/claude/sessions",
+    "/claude/active-session",
+    "/claude/usage",
+    "/photos",
+    "/photos/{identifier}",
+    "/videos/{identifier}",
+    "/videos/{identifier}/thumbnail",
+    "/recordings",
+    "/recordings/{identifier}",
+    "/recordings/{identifier}/merge",
+    "/storage",
+    "/storage/cleanup-merged",
+];
+
+/// Starlette path matching: a `{param}` matches one non-empty segment.
+fn route_matches(path: &str) -> bool {
+    ROUTES.iter().any(|pattern| {
+        let (a, b): (Vec<&str>, Vec<&str>) =
+            (pattern.split('/').collect(), path.split('/').collect());
+        a.len() == b.len()
+            && a.iter().zip(&b).all(|(p, s)| {
+                if p.starts_with('{') {
+                    !s.is_empty()
+                } else {
+                    p == s
+                }
+            })
+    })
+}
+
+/// Unrouted request. Like Starlette (`redirect_slashes=True`), a path with a
+/// trailing slash that matches a route without it (for any method) is
+/// redirected with 307 to the absolute URL built from the Host header.
+async fn not_found(headers: HeaderMap, uri: axum::http::Uri) -> axum::response::Response {
+    let path = uri.path();
+    if path != "/" && path.ends_with('/') && route_matches(&path[..path.len() - 1]) {
+        if let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) {
+            let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+            let location = format!("http://{host}{}{query}", &path[..path.len() - 1]);
+            if let Ok(location) = axum::http::HeaderValue::from_str(&location) {
+                return (
+                    StatusCode::TEMPORARY_REDIRECT,
+                    [(header::LOCATION, location)],
+                )
+                    .into_response();
+            }
+        }
+    }
+    ApiError::new(StatusCode::NOT_FOUND, "Not Found").into_response()
 }
 
 async fn method_not_allowed() -> ApiError {

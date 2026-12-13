@@ -21,6 +21,8 @@ pub struct DiskUsage {
 
 /// `shutil.disk_usage`: total = f_blocks*f_frsize, free = f_bavail*f_frsize,
 /// used = (f_blocks - f_bfree)*f_frsize.
+// statvfs field widths differ between targets, so the casts are kept.
+#[allow(clippy::unnecessary_cast)]
 pub fn disk_usage(path: &Path) -> io::Result<DiskUsage> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -87,7 +89,10 @@ pub fn mkdtemp(parent: &Path) -> io::Result<PathBuf> {
             Err(e) => return Err(e),
         }
     }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, "No usable temporary directory name"))
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "No usable temporary directory name",
+    ))
 }
 
 /// Removes a temporary directory when dropped (`TemporaryDirectory`).
@@ -294,9 +299,9 @@ fn parse_range(header: &str, size: u64) -> Result<Vec<(u64, u64)>, RangeError> {
     }
     let size_i = i128::from(size);
     let number = |digits: &str| -> i128 {
-        digits
-            .bytes()
-            .fold(0i128, |n, b| (n * 10 + i128::from(b - b'0')).min(i128::MAX / 20))
+        digits.bytes().fold(0i128, |n, b| {
+            (n * 10 + i128::from(b - b'0')).min(i128::MAX / 20)
+        })
     };
     // re.findall(r"(\d*)-(\d*)", spec)
     let bytes = spec.as_bytes();
@@ -333,15 +338,25 @@ fn parse_range(header: &str, size: u64) -> Result<Vec<(u64, u64)>, RangeError> {
         }
     }
     if ranges.is_empty() {
-        return Err(RangeError::Malformed("Range header: range must be requested"));
+        return Err(RangeError::Malformed(
+            "Range header: range must be requested",
+        ));
     }
-    if ranges.iter().any(|&(start, _)| !(0 <= start && start < size_i)) {
+    if ranges
+        .iter()
+        .any(|&(start, _)| !(0 <= start && start < size_i))
+    {
         return Err(RangeError::NotSatisfiable);
     }
     if ranges.iter().any(|&(start, end)| start > end) {
-        return Err(RangeError::Malformed("Range header: start must be less than end"));
+        return Err(RangeError::Malformed(
+            "Range header: start must be less than end",
+        ));
     }
-    let ranges: Vec<(u64, u64)> = ranges.into_iter().map(|(s, e)| (s as u64, e as u64)).collect();
+    let ranges: Vec<(u64, u64)> = ranges
+        .into_iter()
+        .map(|(s, e)| (s as u64, e as u64))
+        .collect();
     if ranges.len() == 1 {
         return Ok(ranges);
     }
@@ -378,7 +393,10 @@ fn file_stream(file: tokio::fs::File, length: u64) -> Body {
             Ok(0) => None,
             Ok(n) => {
                 buffer.truncate(n);
-                Some((Ok::<_, io::Error>(Bytes::from(buffer)), (file, remaining - n as u64)))
+                Some((
+                    Ok::<_, io::Error>(Bytes::from(buffer)),
+                    (file, remaining - n as u64),
+                ))
             }
             Err(e) => Some((Err(e), (file, 0))),
         }
@@ -423,9 +441,17 @@ pub async fn file_response(path: &Path, media_type: &'static str, request: &Head
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(media_type));
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    headers.insert(header::LAST_MODIFIED, HeaderValue::from_str(&last_modified).expect("ascii"));
+    headers.insert(
+        header::LAST_MODIFIED,
+        HeaderValue::from_str(&last_modified).expect("ascii"),
+    );
     headers.insert(header::ETAG, HeaderValue::from_str(&etag).expect("ascii"));
-    let latin1 = |v: &HeaderValue| v.as_bytes().iter().map(|&b| char::from(b)).collect::<String>();
+    let latin1 = |v: &HeaderValue| {
+        v.as_bytes()
+            .iter()
+            .map(|&b| char::from(b))
+            .collect::<String>()
+    };
     let range = request.get(header::RANGE).map(latin1);
     let if_range = request.get(header::IF_RANGE).map(latin1);
     let use_range = match (&range, &if_range) {
@@ -448,7 +474,8 @@ pub async fn file_response(path: &Path, media_type: &'static str, request: &Head
                 let (start, end) = ranges[0];
                 headers.insert(
                     header::CONTENT_RANGE,
-                    HeaderValue::from_str(&format!("bytes {start}-{}/{size}", end - 1)).expect("ascii"),
+                    HeaderValue::from_str(&format!("bytes {start}-{}/{size}", end - 1))
+                        .expect("ascii"),
                 );
                 (StatusCode::PARTIAL_CONTENT, start, end - start)
             }
@@ -473,7 +500,9 @@ mod tests {
         assert_eq!(md5_hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
         assert_eq!(md5_hex(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
         assert_eq!(
-            md5_hex(b"12345678901234567890123456789012345678901234567890123456789012345678901234567890"),
+            md5_hex(
+                b"12345678901234567890123456789012345678901234567890123456789012345678901234567890"
+            ),
             "57edf4a22be3c955ac49da2e2107b67a"
         );
     }
@@ -495,18 +524,40 @@ mod tests {
         assert_eq!(parse_range("bytes=0-1,0-2", 6), Ok(vec![(0, 3)]));
         assert_eq!(parse_range("bytes=0-1,3-4", 6), Ok(vec![(0, 2), (3, 5)]));
         assert_eq!(parse_range("bytes=x1-2y", 6), Ok(vec![(1, 3)]));
-        assert_eq!(parse_range("bytes=10-20", 6), Err(RangeError::NotSatisfiable));
+        assert_eq!(
+            parse_range("bytes=10-20", 6),
+            Err(RangeError::NotSatisfiable)
+        );
         assert_eq!(parse_range("bytes=-7", 6), Err(RangeError::NotSatisfiable));
-        assert_eq!(parse_range("bytes=3-1", 6), Err(RangeError::Malformed("Range header: start must be less than end")));
-        assert_eq!(parse_range("bytes", 6), Err(RangeError::Malformed("Malformed range header.")));
-        assert_eq!(parse_range("items=0-1", 6), Err(RangeError::Malformed("Only support bytes range")));
-        assert_eq!(parse_range("bytes=-", 6), Err(RangeError::Malformed("Range header: range must be requested")));
+        assert_eq!(
+            parse_range("bytes=3-1", 6),
+            Err(RangeError::Malformed(
+                "Range header: start must be less than end"
+            ))
+        );
+        assert_eq!(
+            parse_range("bytes", 6),
+            Err(RangeError::Malformed("Malformed range header."))
+        );
+        assert_eq!(
+            parse_range("items=0-1", 6),
+            Err(RangeError::Malformed("Only support bytes range"))
+        );
+        assert_eq!(
+            parse_range("bytes=-", 6),
+            Err(RangeError::Malformed(
+                "Range header: range must be requested"
+            ))
+        );
     }
 
     #[test]
     fn json_strings_match_python() {
         assert_eq!(py_json_str("abc"), "\"abc\"");
-        assert_eq!(py_json_str("a\"b\\\n\u{1}é😀"), "\"a\\\"b\\\\\\n\\u0001\\u00e9\\ud83d\\ude00\"");
+        assert_eq!(
+            py_json_str("a\"b\\\n\u{1}é😀"),
+            "\"a\\\"b\\\\\\n\\u0001\\u00e9\\ud83d\\ude00\""
+        );
     }
 
     #[test]

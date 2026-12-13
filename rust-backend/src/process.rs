@@ -112,17 +112,25 @@ mod tests {
             .unwrap();
         assert_eq!(out, b"hello");
         assert!(matches!(
-            Run::new("sh", Duration::from_secs(5)).args(["-c", "exit 3"]).output().await,
+            Run::new("sh", Duration::from_secs(5))
+                .args(["-c", "exit 3"])
+                .output()
+                .await,
             Err(RunError::Status)
         ));
         let started = std::time::Instant::now();
         assert!(matches!(
-            Run::new("sleep", Duration::from_millis(200)).arg("30").output().await,
+            Run::new("sleep", Duration::from_millis(200))
+                .arg("30")
+                .output()
+                .await,
             Err(RunError::Timeout)
         ));
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(matches!(
-            Run::new("visionclaude-no-such-program", Duration::from_secs(1)).output().await,
+            Run::new("visionclaude-no-such-program", Duration::from_secs(1))
+                .output()
+                .await,
             Err(RunError::Spawn(_))
         ));
     }

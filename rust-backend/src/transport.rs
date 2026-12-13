@@ -17,8 +17,8 @@ use crate::recorder::{ContinuousRecorder, Options, RecError, Stopped};
 use crate::timeline::{parse_packet, Tag, VideoPacer};
 use crate::AppState;
 use axum::body::Bytes;
-use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -59,7 +59,10 @@ fn close(reason: &str) -> End {
 fn refuse() -> Response {
     (
         StatusCode::FORBIDDEN,
-        [(header::CONTENT_TYPE, "text/plain"), (header::CONNECTION, "close")],
+        [
+            (header::CONTENT_TYPE, "text/plain"),
+            (header::CONNECTION, "close"),
+        ],
         "",
     )
         .into_response()
@@ -95,7 +98,8 @@ struct Session {
 
 async fn session(socket: WebSocket, state: AppState, guard: OwnedMutexGuard<()>) {
     let directory = state.media.root.join("videos");
-    let recorder = ContinuousRecorder::new(directory, state.media.recorder.clone(), Options::default());
+    let recorder =
+        ContinuousRecorder::new(directory, state.media.recorder.clone(), Options::default());
     let mut session = Session {
         socket,
         state,
@@ -162,10 +166,17 @@ impl Session {
         if self.pacer.is_some() {
             let (tag, timestamp, data) = parse_packet(&payload)?;
             if tag == Tag::Audio {
-                return Ok(self.recorder.append_timestamped_audio(timestamp, data).await?);
+                return Ok(self
+                    .recorder
+                    .append_timestamped_audio(timestamp, data)
+                    .await?);
             }
             let frame = validated(payload.slice_ref(data)).await?;
-            let frames = self.pacer.as_mut().expect("checked").frames(timestamp, frame)?;
+            let frames = self
+                .pacer
+                .as_mut()
+                .expect("checked")
+                .frames(timestamp, frame)?;
             for paced in frames {
                 if let Some(result) = self.recorder.append(paced).await? {
                     self.stopped(result).await?;
@@ -179,14 +190,21 @@ impl Session {
                 return Err(close("Invalid audio packet"));
             }
             let offset = u32::from_be_bytes(payload[4..8].try_into().expect("4 bytes"));
-            return Ok(self.recorder.append_audio(&payload[8..], u64::from(offset)).await?);
+            return Ok(self
+                .recorder
+                .append_audio(&payload[8..], u64::from(offset))
+                .await?);
         }
         let frame = validated(payload).await?;
         let previous = self.recorder.segments.len();
         let result = self.recorder.append(frame).await?;
-        if self.recorder.audio_enabled && result.is_none() && self.recorder.segments.len() != previous {
+        if self.recorder.audio_enabled
+            && result.is_none()
+            && self.recorder.segments.len() != previous
+        {
             let index = self.recorder.segments.len();
-            self.send(json!({"type": "record.segment", "index": index})).await?;
+            self.send(json!({"type": "record.segment", "index": index}))
+                .await?;
         }
         if let Some(result) = result {
             self.stopped(result).await?;
@@ -200,7 +218,9 @@ impl Session {
         }
         // json.loads(str): no byte-order mark handling, unlike HTTP bodies.
         let command: Value = serde_json::from_str(raw).map_err(|_| close("Invalid JSON"))?;
-        let command = command.as_object().ok_or_else(|| close("Invalid command"))?;
+        let command = command
+            .as_object()
+            .ok_or_else(|| close("Invalid command"))?;
         match command.get("type").and_then(Value::as_str) {
             Some("ping") => self.send(json!({"type": "pong"})).await,
             Some("record.start") => {
@@ -259,7 +279,10 @@ impl StartCommand {
     /// Validation in Python's order: fps, duration, segment, active session,
     /// audio, version. A field given as `null` is invalid except
     /// `duration_seconds` (Python `dict.get` only defaults a missing key).
-    pub fn parse(command: &serde_json::Map<String, Value>, active: bool) -> Result<Self, &'static str> {
+    pub fn parse(
+        command: &serde_json::Map<String, Value>,
+        active: bool,
+    ) -> Result<Self, &'static str> {
         let fps = match command.get("fps") {
             None => 10,
             Some(v) => int_in(v, 1, 30).ok_or("Invalid fps")?,
@@ -307,13 +330,32 @@ mod tests {
     fn start_command_validation_matches_python() {
         assert_eq!(
             parse(r#"{"type":"record.start"}"#),
-            Ok(StartCommand { fps: 10, segment_seconds: 600, duration_seconds: None, audio: false, version: 1 })
+            Ok(StartCommand {
+                fps: 10,
+                segment_seconds: 600,
+                duration_seconds: None,
+                audio: false,
+                version: 1
+            })
         );
         assert_eq!(
-            parse(r#"{"fps":30,"segment_seconds":1,"duration_seconds":86400,"audio":true,"version":2}"#),
-            Ok(StartCommand { fps: 30, segment_seconds: 1, duration_seconds: Some(86400), audio: true, version: 2 })
+            parse(
+                r#"{"fps":30,"segment_seconds":1,"duration_seconds":86400,"audio":true,"version":2}"#
+            ),
+            Ok(StartCommand {
+                fps: 30,
+                segment_seconds: 1,
+                duration_seconds: Some(86400),
+                audio: true,
+                version: 2
+            })
         );
-        assert_eq!(parse(r#"{"duration_seconds":null}"#).unwrap().duration_seconds, None);
+        assert_eq!(
+            parse(r#"{"duration_seconds":null}"#)
+                .unwrap()
+                .duration_seconds,
+            None
+        );
         for bad in [
             r#"{"fps":0}"#,
             r#"{"fps":31}"#,
@@ -338,8 +380,14 @@ mod tests {
         }
         // The active-session check comes after fps/duration/segment and before audio/version.
         let value: Value = serde_json::from_str(r#"{"fps":0}"#).unwrap();
-        assert_eq!(StartCommand::parse(value.as_object().unwrap(), true), Err("Invalid fps"));
+        assert_eq!(
+            StartCommand::parse(value.as_object().unwrap(), true),
+            Err("Invalid fps")
+        );
         let value: Value = serde_json::from_str(r#"{"version":9}"#).unwrap();
-        assert_eq!(StartCommand::parse(value.as_object().unwrap(), true), Err("Recording already active"));
+        assert_eq!(
+            StartCommand::parse(value.as_object().unwrap(), true),
+            Err("Recording already active")
+        );
     }
 }

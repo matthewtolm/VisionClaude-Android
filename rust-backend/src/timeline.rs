@@ -33,7 +33,7 @@ pub fn parse_packet(packet: &[u8]) -> Result<(Tag, u64, &[u8]), &'static str> {
             Ok((Tag::Video, timestamp, payload))
         }
         b"PCM2" => {
-            if payload.len() > MAX_PCM_CHUNK || payload.len() % 2 != 0 {
+            if payload.len() > MAX_PCM_CHUNK || !payload.len().is_multiple_of(2) {
                 return Err("Invalid audio packet");
             }
             Ok((Tag::Audio, timestamp, payload))
@@ -116,11 +116,15 @@ impl<T: Clone> VideoPacer<T> {
 pub type Piece = (u128, u128, Vec<u8>);
 
 /// `split_pcm`: splits a 24 kHz mono s16le chunk at segment boundaries.
-pub fn split_pcm(timestamp_us: u64, pcm: &[u8], segment_seconds: u32) -> Result<Vec<Piece>, &'static str> {
+pub fn split_pcm(
+    timestamp_us: u64,
+    pcm: &[u8],
+    segment_seconds: u32,
+) -> Result<Vec<Piece>, &'static str> {
     if !(1..=600).contains(&segment_seconds) {
         return Err("Invalid segment duration");
     }
-    if pcm.is_empty() || pcm.len() % 2 != 0 || pcm.len() > MAX_PCM_CHUNK {
+    if pcm.is_empty() || !pcm.len().is_multiple_of(2) || pcm.len() > MAX_PCM_CHUNK {
         return Err("Invalid PCM chunk");
     }
     let mut position = audio_sample_offset(timestamp_us);
@@ -163,7 +167,12 @@ impl AudioBuffer {
         }
     }
 
-    pub fn push(&mut self, timestamp_us: u64, pcm: &[u8], current_segment: usize) -> Result<(), &'static str> {
+    pub fn push(
+        &mut self,
+        timestamp_us: u64,
+        pcm: &[u8],
+        current_segment: usize,
+    ) -> Result<(), &'static str> {
         let current = current_segment as u128;
         let parts = split_pcm(timestamp_us, pcm, self.segment_seconds)?;
         let mut accepted = Vec::new();
@@ -246,7 +255,10 @@ mod tests {
         assert!(parse_packet(&packet(b"VID2", 0, &big[..MAX_VIDEO_PAYLOAD])).is_ok());
         assert!(parse_packet(&packet(b"PCM2", 0, &[0; 48000])).is_ok());
         assert!(parse_packet(&packet(b"PCM2", 0, &[0; 48002])).is_err());
-        assert_eq!(parse_packet(&packet(b"PCM2", u64::MAX, &[0, 0])).unwrap().1, u64::MAX);
+        assert_eq!(
+            parse_packet(&packet(b"PCM2", u64::MAX, &[0, 0])).unwrap().1,
+            u64::MAX
+        );
     }
 
     #[test]
@@ -263,7 +275,10 @@ mod tests {
         assert!(CaptureClock::new(10).advance(2_000_001).is_err());
         assert_eq!(CaptureClock::new(10).advance(2_000_000), Ok(21));
         // No overflow at the top of the range.
-        assert_eq!(audio_sample_offset(u64::MAX), u128::from(u64::MAX) * 24000 / 1_000_000);
+        assert_eq!(
+            audio_sample_offset(u64::MAX),
+            u128::from(u64::MAX) * 24000 / 1_000_000
+        );
     }
 
     #[test]
@@ -280,8 +295,14 @@ mod tests {
     fn split_matches_python() {
         let pcm: Vec<u8> = (0..20).collect();
         let parts = split_pcm(999750, &pcm, 1).unwrap();
-        assert_eq!(parts, vec![(0, 23994, pcm[..12].to_vec()), (1, 0, pcm[12..].to_vec())]);
-        assert_eq!(split_pcm(1000000, b"ab", 1).unwrap(), vec![(1, 0, b"ab".to_vec())]);
+        assert_eq!(
+            parts,
+            vec![(0, 23994, pcm[..12].to_vec()), (1, 0, pcm[12..].to_vec())]
+        );
+        assert_eq!(
+            split_pcm(1000000, b"ab", 1).unwrap(),
+            vec![(1, 0, b"ab".to_vec())]
+        );
         for pcm in [&b""[..], b"x", &[0; 48002]] {
             assert!(split_pcm(0, pcm, 1).is_err());
         }
@@ -320,6 +341,9 @@ mod tests {
         let mut b = AudioBuffer::new(1);
         b.push(1000, b"cd", 0).unwrap();
         b.push(0, b"ab", 0).unwrap();
-        assert_eq!(b.drain(0, 100), vec![(0, b"ab".to_vec()), (24, b"cd".to_vec())]);
+        assert_eq!(
+            b.drain(0, 100),
+            vec![(0, b"ab".to_vec()), (24, b"cd".to_vec())]
+        );
     }
 }

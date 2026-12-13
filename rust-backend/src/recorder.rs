@@ -98,7 +98,11 @@ impl Segment {
 
     /// `json.dumps` text of the Python dict (key order id, frames, audio, audio_error).
     fn py_json(&self) -> String {
-        let mut out = format!("{{\"id\": {}, \"frames\": {}", files::py_json_str(&self.id), self.frames);
+        let mut out = format!(
+            "{{\"id\": {}, \"frames\": {}",
+            files::py_json_str(&self.id),
+            self.frames
+        );
         if let Some(audio) = self.audio {
             out.push_str(&format!(", \"audio\": {audio}"));
         }
@@ -113,9 +117,31 @@ impl Segment {
 fn encoder_args(fps: u32, target: &Path) -> Vec<std::ffi::OsString> {
     let fps = fps.to_string();
     let mut args: Vec<std::ffi::OsString> = [
-        "-nostdin", "-loglevel", "error", "-n", "-f", "image2pipe", "-framerate", &fps, "-vcodec", "mjpeg",
-        "-i", "pipe:0", "-an", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset",
-        "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-fs", "536870912",
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-n",
+        "-f",
+        "image2pipe",
+        "-framerate",
+        &fps,
+        "-vcodec",
+        "mjpeg",
+        "-i",
+        "pipe:0",
+        "-an",
+        "-vf",
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        "-fs",
+        "536870912",
     ]
     .iter()
     .map(Into::into)
@@ -270,7 +296,7 @@ impl SegmentAudio {
     }
 
     pub async fn append(&mut self, pcm: &[u8], offset_samples: u64) -> Result<()> {
-        if pcm.is_empty() || pcm.len() % 2 != 0 || pcm.len() as u64 > SAMPLE_RATE * 2 {
+        if pcm.is_empty() || !pcm.len().is_multiple_of(2) || pcm.len() as u64 > SAMPLE_RATE * 2 {
             return Err(RecError::Value("Invalid PCM chunk"));
         }
         if offset_samples < self.samples {
@@ -324,8 +350,21 @@ impl SegmentAudio {
             .args(["-f", "s16le", "-ar", &rate, "-ac", "1", "-i"])
             .arg(&self.path)
             .args([
-                "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "96k", "-af",
-                "apad", "-shortest", "-movflags", "+faststart",
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a:0",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "96k",
+                "-af",
+                "apad",
+                "-shortest",
+                "-movflags",
+                "+faststart",
             ])
             .arg(output)
             .output()
@@ -427,7 +466,10 @@ pub struct ContinuousRecorder {
 
 impl ContinuousRecorder {
     pub fn new(directory: PathBuf, config: RecorderConfig, options: Options) -> Self {
-        assert!((1..=600).contains(&options.segment_seconds), "validated by the caller");
+        assert!(
+            (1..=600).contains(&options.segment_seconds),
+            "validated by the caller"
+        );
         let audio_buffer = (options.audio && options.capture_timed)
             .then(|| AudioBuffer::new(options.segment_seconds));
         Self {
@@ -481,12 +523,15 @@ impl ContinuousRecorder {
         let (Some(buffer), Some(audio)) = (self.audio_buffer.as_mut(), self.audio.as_mut()) else {
             return Ok(());
         };
-        let through = u128::from(self.recorder.frames) * u128::from(SAMPLE_RATE) / u128::from(self.fps);
+        let through =
+            u128::from(self.recorder.frames) * u128::from(SAMPLE_RATE) / u128::from(self.fps);
         for (offset, pcm) in buffer.drain(self.segments.len(), through) {
             let skip = u128::from(audio.samples).saturating_sub(offset);
             if skip < (pcm.len() / 2) as u128 {
                 let skip = skip as usize;
-                audio.append(&pcm[skip * 2..], (offset + skip as u128) as u64).await?;
+                audio
+                    .append(&pcm[skip * 2..], (offset + skip as u128) as u64)
+                    .await?;
             }
         }
         Ok(())
@@ -534,9 +579,11 @@ impl ContinuousRecorder {
         let target = self.directory.join(format!("{id}.session.json"));
         let temporary = self.directory.join(format!("{id}.session.tmp"));
         let text = self.manifest_text(status);
-        tokio::task::spawn_blocking(move || files::write_atomic(&target, &temporary, text.as_bytes()))
-            .await
-            .map_err(|_| io::Error::other("persist task failed"))??;
+        tokio::task::spawn_blocking(move || {
+            files::write_atomic(&target, &temporary, text.as_bytes())
+        })
+        .await
+        .map_err(|_| io::Error::other("persist task failed"))??;
         Ok(())
     }
 
@@ -586,9 +633,11 @@ impl ContinuousRecorder {
         if !self.space()? {
             return self.stop(false).await.map(Some);
         }
-        let per_segment = MAX_SEGMENT_FRAMES.min(u64::from(self.fps) * u64::from(self.segment_seconds));
+        let per_segment =
+            MAX_SEGMENT_FRAMES.min(u64::from(self.fps) * u64::from(self.segment_seconds));
         if self.recorder.frames > 0
-            && ((!self.capture_timed && now - self.segment_started >= f64::from(self.segment_seconds))
+            && ((!self.capture_timed
+                && now - self.segment_started >= f64::from(self.segment_seconds))
                 || self.recorder.frames >= per_segment)
         {
             let segment = self.finish_segment().await?;
@@ -628,8 +677,12 @@ impl ContinuousRecorder {
                 }
             }
         }
-        self.persist(if interrupted { "interrupted" } else { "completed" })
-            .await?;
+        self.persist(if interrupted {
+            "interrupted"
+        } else {
+            "completed"
+        })
+        .await?;
         Ok(Stopped {
             id: id.to_owned(),
             segments: self.segments.clone(),
@@ -672,17 +725,35 @@ pub mod tests {
     }
 
     fn manifest(dir: &Path, id: &str) -> serde_json::Value {
-        serde_json::from_slice(&std::fs::read(dir.join(format!("{id}.session.json"))).unwrap()).unwrap()
+        serde_json::from_slice(&std::fs::read(dir.join(format!("{id}.session.json"))).unwrap())
+            .unwrap()
     }
 
     #[test]
     fn manifest_text_matches_python_json_dumps() {
-        let mut r = ContinuousRecorder::new(PathBuf::from("/nonexistent"), RecorderConfig::default(), Options::default());
+        let mut r = ContinuousRecorder::new(
+            PathBuf::from("/nonexistent"),
+            RecorderConfig::default(),
+            Options::default(),
+        );
         r.session_id = Some("s".into());
-        assert_eq!(r.manifest_text("recording"), r#"{"id": "s", "status": "recording", "segments": []}"#);
+        assert_eq!(
+            r.manifest_text("recording"),
+            r#"{"id": "s", "status": "recording", "segments": []}"#
+        );
         r.segments = vec![
-            Segment { id: "a".into(), frames: 10, audio: None, audio_error: false },
-            Segment { id: "b".into(), frames: 2, audio: Some(false), audio_error: true },
+            Segment {
+                id: "a".into(),
+                frames: 10,
+                audio: None,
+                audio_error: false,
+            },
+            Segment {
+                id: "b".into(),
+                frames: 2,
+                audio: Some(false),
+                audio_error: true,
+            },
         ];
         assert_eq!(
             r.manifest_text("completed"),
@@ -695,10 +766,22 @@ pub mod tests {
         let dir = temp_dir("audio");
         let mut a = SegmentAudio::create(dir.join("audio.pcm")).await.unwrap();
         a.append(&b"\x01\x00".repeat(10), 5).await.unwrap();
-        assert!(matches!(a.append(b"\x00\x00", 0).await, Err(RecError::Value("Overlapping audio"))));
-        assert!(matches!(a.append(b"", 100).await, Err(RecError::Value("Invalid PCM chunk"))));
-        assert!(matches!(a.append(b"\x00", 100).await, Err(RecError::Value("Invalid PCM chunk"))));
-        assert!(matches!(a.append(&[0; 2], 600 * 24000).await, Err(RecError::Value("Audio segment limit"))));
+        assert!(matches!(
+            a.append(b"\x00\x00", 0).await,
+            Err(RecError::Value("Overlapping audio"))
+        ));
+        assert!(matches!(
+            a.append(b"", 100).await,
+            Err(RecError::Value("Invalid PCM chunk"))
+        ));
+        assert!(matches!(
+            a.append(b"\x00", 100).await,
+            Err(RecError::Value("Invalid PCM chunk"))
+        ));
+        assert!(matches!(
+            a.append(&[0; 2], 600 * 24000).await,
+            Err(RecError::Value("Audio segment limit"))
+        ));
         a.close().await;
         let mut expected = vec![0u8; 10];
         expected.extend(b"\x01\x00".repeat(10));
@@ -716,22 +799,39 @@ pub mod tests {
         let dir = temp_dir("rec");
         let mut r = Recorder::new(dir.clone());
         assert!(matches!(r.start(0), Err(RecError::Value(_))));
-        assert!(matches!(r.append(frame()).await, Err(RecError::Runtime("No running recorder"))));
+        assert!(matches!(
+            r.append(frame()).await,
+            Err(RecError::Runtime("No running recorder"))
+        ));
         let id = r.start(10).unwrap();
         assert!(matches!(r.start(10), Err(RecError::Runtime(_))));
-        assert!(matches!(r.append(Bytes::from_static(b"\xff\xd8")).await, Err(RecError::Value("Invalid frame size"))));
-        assert!(matches!(r.append(Bytes::from_static(b"abcdef")).await, Err(RecError::Value("Invalid JPEG markers"))));
+        assert!(matches!(
+            r.append(Bytes::from_static(b"\xff\xd8")).await,
+            Err(RecError::Value("Invalid frame size"))
+        ));
+        assert!(matches!(
+            r.append(Bytes::from_static(b"abcdef")).await,
+            Err(RecError::Value("Invalid JPEG markers"))
+        ));
         for _ in 0..10 {
             r.append(frame()).await.unwrap();
         }
         let segment = r.stop().await.unwrap();
         assert_eq!((segment.id.as_str(), segment.frames), (id.as_str(), 10));
-        assert!(std::fs::metadata(dir.join(format!("{id}.mp4"))).unwrap().len() > 0);
+        assert!(
+            std::fs::metadata(dir.join(format!("{id}.mp4")))
+                .unwrap()
+                .len()
+                > 0
+        );
         assert!(!dir.join(format!("{id}.partial.mp4")).exists());
         assert!(matches!(r.stop().await, Err(RecError::Runtime(_))));
         // A segment without frames fails and leaves no partial file behind.
         let id = r.start(10).unwrap();
-        assert!(matches!(r.stop().await, Err(RecError::Runtime("Recording failed"))));
+        assert!(matches!(
+            r.stop().await,
+            Err(RecError::Runtime("Recording failed"))
+        ));
         assert!(!dir.join(format!("{id}.partial.mp4")).exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -747,10 +847,17 @@ pub mod tests {
         let mut r = ContinuousRecorder::new(
             dir.clone(),
             config(now.clone()),
-            Options { segment_seconds: 1, duration_seconds: Some(3), ..Options::default() },
+            Options {
+                segment_seconds: 1,
+                duration_seconds: Some(3),
+                ..Options::default()
+            },
         );
         let id = r.start(10).await.unwrap();
-        assert!(matches!(r.start(10).await, Err(RecError::Runtime("Session active"))));
+        assert!(matches!(
+            r.start(10).await,
+            Err(RecError::Runtime("Session active"))
+        ));
         assert_eq!(manifest(&dir, &id)["status"], "recording");
         assert!(r.append(frame()).await.unwrap().is_none());
         *now.lock().unwrap() = 1.0;
@@ -763,9 +870,15 @@ pub mod tests {
         assert!(r.session_id.is_none());
         let saved = manifest(&dir, &id);
         assert_eq!(saved["status"], "completed");
-        assert_eq!(saved["segments"], serde_json::Value::Array(stopped.segments.iter().map(Segment::to_json).collect()));
+        assert_eq!(
+            saved["segments"],
+            serde_json::Value::Array(stopped.segments.iter().map(Segment::to_json).collect())
+        );
         assert!(!dir.join(format!("{id}.session.tmp")).exists());
-        assert!(matches!(r.append(frame()).await, Err(RecError::Runtime("No session"))));
+        assert!(matches!(
+            r.append(frame()).await,
+            Err(RecError::Runtime("No session"))
+        ));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -780,7 +893,11 @@ pub mod tests {
         let mut r = ContinuousRecorder::new(
             dir.clone(),
             config(now.clone()),
-            Options { segment_seconds: 1, capture_timed: true, ..Options::default() },
+            Options {
+                segment_seconds: 1,
+                capture_timed: true,
+                ..Options::default()
+            },
         );
         let id = r.start(2).await.unwrap();
         for _ in 0..3 {
@@ -788,7 +905,14 @@ pub mod tests {
             assert!(r.append(frame()).await.unwrap().is_none());
         }
         let stopped = r.stop(true).await.unwrap();
-        assert_eq!(stopped.segments.iter().map(|s| s.frames).collect::<Vec<_>>(), vec![2, 1]);
+        assert_eq!(
+            stopped
+                .segments
+                .iter()
+                .map(|s| s.frames)
+                .collect::<Vec<_>>(),
+            vec![2, 1]
+        );
         assert_eq!(manifest(&dir, &id)["status"], "interrupted");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -803,15 +927,29 @@ pub mod tests {
         let mut r = ContinuousRecorder::new(
             dir.clone(),
             config(now),
-            Options { segment_seconds: 1, audio: true, capture_timed: true, ..Options::default() },
+            Options {
+                segment_seconds: 1,
+                audio: true,
+                capture_timed: true,
+                ..Options::default()
+            },
         );
         r.start(10).await.unwrap();
         for i in 0..20u64 {
-            r.append_timestamped_audio(i * 100_000, &[0; 4800]).await.unwrap();
+            r.append_timestamped_audio(i * 100_000, &[0; 4800])
+                .await
+                .unwrap();
             assert!(r.append(frame()).await.unwrap().is_none());
         }
         let stopped = r.stop(false).await.unwrap();
-        assert_eq!(stopped.segments.iter().map(|s| (s.frames, s.audio)).collect::<Vec<_>>(), vec![(10, Some(true)), (10, Some(true))]);
+        assert_eq!(
+            stopped
+                .segments
+                .iter()
+                .map(|s| (s.frames, s.audio))
+                .collect::<Vec<_>>(),
+            vec![(10, Some(true)), (10, Some(true))]
+        );
         // Sidecars are removed after muxing.
         assert!(files::glob_suffix(&dir, ".pcm").is_empty());
         std::fs::remove_dir_all(dir).unwrap();
@@ -837,30 +975,56 @@ pub mod tests {
             ..config(now.clone())
         };
         let mut r = ContinuousRecorder::new(dir.clone(), full, Options::default());
-        assert!(matches!(r.start(10).await, Err(RecError::Runtime("Insufficient storage"))));
+        assert!(matches!(
+            r.start(10).await,
+            Err(RecError::Runtime("Insufficient storage"))
+        ));
 
         // Space running out mid-session stops the recording as completed.
         let free = Arc::new(Mutex::new(u64::MAX));
         let probe = free.clone();
         let mut r = ContinuousRecorder::new(
             dir.clone(),
-            RecorderConfig { free_space: Arc::new(move |_| Ok(*probe.lock().unwrap())), ..config(now) },
+            RecorderConfig {
+                free_space: Arc::new(move |_| Ok(*probe.lock().unwrap())),
+                ..config(now)
+            },
             Options::default(),
         );
         let id = r.start(10).await.unwrap();
         r.append(frame()).await.unwrap();
         *free.lock().unwrap() = 0;
         let stopped = r.append(frame()).await.unwrap().unwrap();
-        assert_eq!((stopped.partial, stopped.segments.len(), stopped.segments[0].frames), (false, 1, 1));
+        assert_eq!(
+            (
+                stopped.partial,
+                stopped.segments.len(),
+                stopped.segments[0].frames
+            ),
+            (false, 1, 1)
+        );
         assert_eq!(manifest(&dir, &id)["status"], "completed");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
     async fn v1_audio_requires_enabled_session() {
-        let mut r = ContinuousRecorder::new(PathBuf::from("/nonexistent"), RecorderConfig::default(), Options::default());
-        assert!(matches!(r.append_audio(&[0, 0], 0).await, Err(RecError::Value("Audio not enabled"))));
-        assert!(matches!(r.append_timestamped_audio(0, &[0, 0]).await, Err(RecError::Value(_))));
-        assert!(matches!(r.stop(false).await, Err(RecError::Runtime("No session"))));
+        let mut r = ContinuousRecorder::new(
+            PathBuf::from("/nonexistent"),
+            RecorderConfig::default(),
+            Options::default(),
+        );
+        assert!(matches!(
+            r.append_audio(&[0, 0], 0).await,
+            Err(RecError::Value("Audio not enabled"))
+        ));
+        assert!(matches!(
+            r.append_timestamped_audio(0, &[0, 0]).await,
+            Err(RecError::Value(_))
+        ));
+        assert!(matches!(
+            r.stop(false).await,
+            Err(RecError::Runtime("No session"))
+        ));
     }
 }
