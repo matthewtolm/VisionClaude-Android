@@ -6,8 +6,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { realpathSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 
-import { RequestBudget } from './request_budget'
-const budget = new RequestBudget()
+import { RequestBudget, readLimits } from './request_budget'
+const budget = new RequestBudget(() => performance.now(), readLimits(process.env))
 
 const token = process.env.VISIONCLAUDE_CHANNEL_TOKEN ?? ''
 if (token.length < 32) throw new Error('Channel token must contain at least 32 characters')
