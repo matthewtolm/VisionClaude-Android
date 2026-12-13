@@ -150,12 +150,25 @@ impl ChannelClient {
         method: Method,
         payload: Option<Vec<u8>>,
     ) -> Result<Map<String, Value>, ApiError> {
+        self.request_capped(path, method, payload, MAX_RESPONSE_BYTES)
+            .await
+    }
+
+    /// `channel_request(path, method, payload, max_bytes)`: as `request`, with
+    /// a different response size cap (the garage and parts routes use 1 MiB).
+    pub async fn request_capped(
+        &self,
+        path: &str,
+        method: Method,
+        payload: Option<Vec<u8>>,
+        max_bytes: usize,
+    ) -> Result<Map<String, Value>, ApiError> {
         let token = self.token();
         if pycompat::py_len(&token) < 32 {
             return Err(not_configured());
         }
         let port = self.port()?;
-        let exchange = self.exchange(port, &token, method, path, payload, MAX_RESPONSE_BYTES + 1);
+        let exchange = self.exchange(port, &token, method, path, payload, max_bytes + 1);
         let raw = match tokio::time::timeout(REQUEST_TIMEOUT, exchange).await {
             Err(_) | Ok(Err(Failure::Transport)) => return Err(unavailable()),
             Ok(Err(Failure::Status(code))) => {
@@ -167,7 +180,7 @@ impl ChannelClient {
             }
             Ok(Ok(raw)) => raw,
         };
-        if raw.len() > MAX_RESPONSE_BYTES {
+        if raw.len() > max_bytes {
             return Err(ApiError::new(
                 StatusCode::BAD_GATEWAY,
                 "Oversized channel response",

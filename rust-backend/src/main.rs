@@ -1,6 +1,7 @@
 mod channel;
 mod error;
 mod files;
+mod garage;
 mod gateway;
 mod media;
 mod photo;
@@ -9,6 +10,7 @@ mod pycompat;
 mod recorder;
 mod timeline;
 mod transport;
+mod unicode_tables;
 mod vision;
 
 use axum::{
@@ -96,6 +98,11 @@ const ROUTES: &[&str] = &[
     "/recordings/{identifier}/merge",
     "/storage",
     "/storage/cleanup-merged",
+    "/garage",
+    "/garage/active",
+    "/garage/{identifier}",
+    "/parts",
+    "/parts/{identifier}",
 ];
 
 /// Starlette path matching: a `{param}` matches one non-empty segment.
@@ -161,6 +168,7 @@ fn app_with_media(token: String, env: EnvSource, media: MediaState) -> Router {
         .route("/ws/media", any(transport::media_socket))
         .merge(gateway::routes())
         .merge(media::routes())
+        .merge(garage::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(AppState {
