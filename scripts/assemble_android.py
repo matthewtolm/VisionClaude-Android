@@ -462,7 +462,7 @@ source = patch_once(scaffold, source, anchor, anchor + "import com.meta.wearable
 anchor = "  var showGarage by remember { mutableStateOf(false) }"
 source = patch_once(scaffold, source, anchor, anchor + "\n  var showVoice by remember { mutableStateOf(false) }")
 anchor = "        if (showGarage) GarageDialog(onClose = { showGarage = false })\n"
-source = patch_once(scaffold, source, anchor, anchor + """        TextButton(onClick = { showVoice = true }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 336.dp, end = 8.dp)) { Text("Voice") }
+source = patch_once(scaffold, source, anchor, anchor + """        TextButton(onClick = { showVoice = true }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 432.dp, end = 8.dp)) { Text("Voice") }
         if (showVoice) VoiceWakeDialog(onClose = { showVoice = false })
 """)
 scaffold.write_text(source)
