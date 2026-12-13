@@ -30,7 +30,7 @@ class VoiceSettings(context: Context) {
     /** null selects "follow response language". */
     fun setDocumentationLanguage(tag: String?): Boolean = putTag(KEY_DOCUMENTATION, tag)
 
-    /** Stores the preference only; [VoiceSettingsSnapshot.heyClaudeEnabled] stays false while unavailable. */
+    /** English wake phrase toggle (shared with [WakeSettings.setEnabled] for ENGLISH). */
     fun setHeyClaudeRequested(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_HEY_CLAUDE, enabled).apply()
     }

@@ -11,7 +11,8 @@ import android.util.Log
  * [ownership] is the single [MicrophoneOwnership] every app microphone user must go through.
  * The [AndroidMicrophoneObserver] that feeds it call mode and capture silencing runs while at least one
  * hold is active: the activity is in the foreground ([HOLD_FOREGROUND]), remote recording holds
- * RECORDING_AUDIO ([HOLD_RECORDING_AUDIO]), or the upstream mic mode is on ([HOLD_MIC_MODE]).
+ * RECORDING_AUDIO ([HOLD_RECORDING_AUDIO]), the upstream mic mode is on ([HOLD_MIC_MODE]), or the wake listener
+ * service runs ([HOLD_WAKE_LISTENER]).
  * The hold for an owner must be taken before [MicrophoneOwnership.request], so a call that started while
  * the observer was closed is re-read (and a call that ended is cleared) before the request is decided.
  *
@@ -22,6 +23,7 @@ object MicrophoneArbiter {
     const val HOLD_FOREGROUND = "foreground"
     const val HOLD_RECORDING_AUDIO = "recording-audio"
     const val HOLD_MIC_MODE = "mic-mode"
+    const val HOLD_WAKE_LISTENER = "wake-listener"
     private const val TAG = "MicrophoneArbiter"
 
     val ownership = MicrophoneOwnership()

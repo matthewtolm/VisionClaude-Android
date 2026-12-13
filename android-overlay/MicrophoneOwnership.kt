@@ -26,7 +26,7 @@ enum class MicOwner {
      * Explicit user action. Not resumable: a suspension turns the mode off and the user must re-enable it.
      */
     MIC_MODE,
-    /** Future local wake-word listener. Background, lowest priority. Not implemented. */
+    /** Local wake-phrase listener (WakeListenerService). Background, lowest priority. Not hardware-validated. */
     WAKE_LISTENER;
 
     val isExplicitUserAction: Boolean get() = this != WAKE_LISTENER
