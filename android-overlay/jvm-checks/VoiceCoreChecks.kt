@@ -89,6 +89,26 @@ private fun ownershipChecks() {
     m.externalEnded(ExternalMicUse.PHONE_CALL)
     expect(m.owner.value == null && m.state.value.suspended.isEmpty(), "released while suspended is not resumed")
 
+    // Upstream mic mode: explicit, excludes recording audio both ways, ends for good on external use.
+    rec.events.clear()
+    expect(m.request(MicOwner.MIC_MODE) is MicRequestResult.Granted, "mic mode granted when free")
+    val recDuringMode = m.request(MicOwner.RECORDING_AUDIO)
+    expect(recDuringMode is MicRequestResult.Denied && recDuringMode.reason is MicDenial.Busy, "recording audio denied during mic mode")
+    m.externalStarted(ExternalMicUse.PHONE_CALL)
+    expect(rec.events.last() == "suspend:MIC_MODE:ext:false", "mic mode suspended without resume")
+    expect(m.state.value.suspended.isEmpty(), "mic mode not kept for resume")
+    m.externalEnded(ExternalMicUse.PHONE_CALL)
+    expect(m.owner.value == null, "mic mode not resumed after call")
+    m.release(MicOwner.MIC_MODE)
+    expect(m.request(MicOwner.RECORDING_AUDIO) is MicRequestResult.Granted, "recording granted after mic mode")
+    val modeDuringRec = m.request(MicOwner.MIC_MODE)
+    expect(modeDuringRec is MicRequestResult.Denied && modeDuringRec.reason is MicDenial.RecordingActive, "mic mode refused during recording")
+    expect(modeDuringRec is MicRequestResult.Denied && !modeDuringRec.reason.message.contains("type the question"), "mic mode denial does not suggest typing")
+    val queryDuringRec = m.request(MicOwner.VOICE_QUERY)
+    expect(queryDuringRec is MicRequestResult.Denied && queryDuringRec.reason.message.contains("type the question"), "query denial suggests typing")
+    m.release(MicOwner.RECORDING_AUDIO)
+    expect(m.state.value == MicOwnershipState(), "clean state after mic mode checks")
+
     // Concurrent requests: exactly one explicit owner wins.
     val m2 = MicrophoneOwnership()
     val wins = java.util.concurrent.atomic.AtomicInteger()
