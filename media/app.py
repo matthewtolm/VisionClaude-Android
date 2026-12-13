@@ -628,3 +628,6 @@ def garage_delete(identifier: uuid.UUID, confirm: bool = False):
 
 from parts_routes import router as parts_router  # noqa: E402
 app.include_router(parts_router)
+
+from documents_routes import router as documents_router  # noqa: E402
+app.include_router(documents_router)

@@ -144,10 +144,11 @@ import com.meta.wearable.dat.externalsampleapps.cameraaccess.ClaudeSetupDialog
 import com.meta.wearable.dat.externalsampleapps.cameraaccess.ClaudeChatDialog
 import com.meta.wearable.dat.externalsampleapps.cameraaccess.ClaudeSessionsDialog
 import com.meta.wearable.dat.externalsampleapps.cameraaccess.GarageDialog
-import com.meta.wearable.dat.externalsampleapps.cameraaccess.PartsResultsDialog""")
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.PartsResultsDialog
+import com.meta.wearable.dat.externalsampleapps.cameraaccess.DocumentsDialog""")
 anchor = "  val snackbarHostState = remember { SnackbarHostState() }"
 assert anchor in source
-source = source.replace(anchor, anchor + "\n  var showRemoteServers by remember { mutableStateOf(false) }\n  var showRecordingGallery by remember { mutableStateOf(false) }\n  var showClaudeSetup by remember { mutableStateOf(false) }\n  var showClaudeChat by remember { mutableStateOf(false) }\n  var showClaudeSessions by remember { mutableStateOf(false) }\n  var showGarage by remember { mutableStateOf(false) }\n  var showParts by remember { mutableStateOf(false) }")
+source = source.replace(anchor, anchor + "\n  var showRemoteServers by remember { mutableStateOf(false) }\n  var showRecordingGallery by remember { mutableStateOf(false) }\n  var showClaudeSetup by remember { mutableStateOf(false) }\n  var showClaudeChat by remember { mutableStateOf(false) }\n  var showClaudeSessions by remember { mutableStateOf(false) }\n  var showGarage by remember { mutableStateOf(false) }\n  var showParts by remember { mutableStateOf(false) }\n  var showDocuments by remember { mutableStateOf(false) }")
 anchor = "      SnackbarHost("
 assert anchor in source
 source = source.replace(anchor, """      if (!uiState.isStreaming) {
@@ -163,6 +164,8 @@ source = source.replace(anchor, """      if (!uiState.isStreaming) {
         if (showGarage) GarageDialog(onClose = { showGarage = false })
         TextButton(onClick = { showParts = true }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 336.dp, end = 8.dp)) { Text("Part searches") }
         if (showParts) PartsResultsDialog(onClose = { showParts = false })
+        TextButton(onClick = { showDocuments = true }, modifier = Modifier.align(Alignment.TopEnd).padding(top = 384.dp, end = 8.dp)) { Text("Manuals") }
+        if (showDocuments) DocumentsDialog(onClose = { showDocuments = false })
         if (showClaudeChat) ClaudeChatDialog(onClose = { showClaudeChat = false })
         if (showClaudeSetup) ClaudeSetupDialog(onClose = { showClaudeSetup = false })
         if (showRemoteServers) RemoteServersDialog(onClose = { showRemoteServers = false })

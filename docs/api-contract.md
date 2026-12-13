@@ -104,3 +104,27 @@ Gateway (media token), Python implemented in `media/parts_routes.py`; Rust pendi
 | GET /parts/{uuid} | 200 `{set}`, no-store | invalid UUID 422; id mismatch, >30 results, unknown group, non-public-https URL or wrong provenance → 502 |
 | DELETE /parts/{uuid}?confirm=true | 200 `{deleted:true}` | no confirm 422 (channel not called) |
 Channel 404/422/429 pass through; other channel failures 503, as for the Claude routes.
+
+## Batch 3: document library (2026-12-13)
+Python implemented; Rust pending. Details: [document-library.md](document-library.md).
+
+Android-facing (media token):
+| Route | Success | Errors |
+|---|---|---|
+| POST /documents?title&language?&revision?&garage_profile_id? (body: PDF) | 201 document object (below), no-store | content-type not `application/pdf` or body not starting `%PDF-` 415; >200 MiB 413; invalid metadata 422; upload already running or ≥20 queued/extracting 429; quota exceeded, disk reserve or 1000 documents 507; invalid quota/reserve configuration 503 |
+| GET /documents?garage_profile_id? | 200 `{documents:[document], quota_bytes, used_bytes}`, newest first | invalid UUID 422 |
+| GET /documents/{uuid} | 200 document | 404; invalid UUID 422 |
+| GET /documents/{uuid}/original | 200 application/pdf (unchanged upload) | 404 |
+| DELETE /documents/{uuid}?confirm=true | 200 `{deleted:true}`; stops a running extraction | no confirm 422; 404 |
+
+Document object: `{id, title, revision|null, language|null, garage_profile_id|null, bytes, sha256, created_at, translations:[], status:"queued"|"extracting"|"ready"|"failed", reason:null|"encrypted"|"malformed"|"too_many_pages"|"text_too_large"|"timeout"|"resource_limit"|"worker_error"|"interrupted_repeatedly"|"missing_original"|"search_index_unavailable", pages_total|null, pages_done, pages_needing_ocr}`. Android must tolerate unknown reasons.
+
+Channel-facing (channel token only, loopback peer, refused with any `Forwarded`/`X-Forwarded-*`/`X-Real-IP` header → 403; media token 401; channel token unset 503). Read-only:
+| Route | Success | Errors |
+|---|---|---|
+| GET /internal/documents?garage_profile_id? | `{documents:[{id,title,revision,language,garage_profile_id,status,reason,pages_total,pages_done,pages_needing_ocr}]}` | |
+| GET /internal/documents/search?query&document_id?&limit=1..20 | `{results:[{id,title,revision,language,garage_profile_id,page,snippet}], documents_searched}` (best bm25 first) | query empty, >200 characters or containing control characters 422; limit 422; document 404 |
+| GET /internal/documents/{uuid}/pages?start&end (≤5 pages) | `{document, pages_total, status, pages:[{page,chars,needs_ocr,truncated,text}]}` | range 422; not extracted 409; 404 |
+| GET /internal/documents/{uuid}/pages/{n}/image?max_edge=256..2000 | 200 image/jpeg ≤1 MiB | page or edge out of range 422; render failure 422; not ready 409; 2 renders already running 429 |
+
+The channel reaches these at `http://127.0.0.1:${VISIONCLAUDE_MEDIA_PORT:-8080}`. MCP tools `doc_list`, `doc_search`, `doc_read_pages` and `doc_page_image` are added to the channel tool list (after `vin_decode`). `doc_page_image` records one request plus one image in the persistent ledger per image returned.
