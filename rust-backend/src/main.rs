@@ -72,30 +72,56 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{body::{to_bytes, Body}, http::Request};
+    use axum::{
+        body::{to_bytes, Body},
+        http::Request,
+    };
     use tower::ServiceExt;
 
     #[tokio::test]
     async fn health_is_public() {
         let response = app("a".repeat(32))
-            .oneshot(Request::builder().uri("/health").body(Body::empty()).unwrap())
-            .await.unwrap();
+            .oneshot(
+                Request::builder()
+                    .uri("/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = to_bytes(response.into_body(), 1024).await.unwrap();
-        assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(), json!({"ok": true}));
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            json!({"ok": true})
+        );
     }
 
     #[tokio::test]
     async fn capabilities_requires_token() {
         for token in ["", "Bearer wrong"] {
             let response = app("a".repeat(32))
-                .oneshot(Request::builder().uri("/capabilities").header(header::AUTHORIZATION, token).body(Body::empty()).unwrap())
-                .await.unwrap();
+                .oneshot(
+                    Request::builder()
+                        .uri("/capabilities")
+                        .header(header::AUTHORIZATION, token)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
         let response = app("a".repeat(32))
-            .oneshot(Request::builder().uri("/capabilities").header(header::AUTHORIZATION, format!("Bearer {}", "a".repeat(32))).body(Body::empty()).unwrap())
-            .await.unwrap();
+            .oneshot(
+                Request::builder()
+                    .uri("/capabilities")
+                    .header(header::AUTHORIZATION, format!("Bearer {}", "a".repeat(32)))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = to_bytes(response.into_body(), 2048).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();

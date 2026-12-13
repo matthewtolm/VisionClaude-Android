@@ -8,3 +8,13 @@ Verified GitHub Actions at handover: Rust CI #1 success; Backend CI #221 success
 ## Open risks and blockers
 No purchased server, public TLS deployment, live Claude Code channel/auth/billing verification or production load test. Native channel launch flags and session switching/idle safety require real validation. No automatic session termination. Request budgets reset on restart, not provider usage; persistent counters and provider-supported exhaustion handling pending. Channel integration tests incomplete; current Bun tests target budget. No live video analysis feed when not recording beyond explicit snapshots. Audio routing, long-term drift, late samples, reconnect, lifecycle and thermal behavior need hardware validation. Current single-user backend lacks tenant isolation, robust quotas and production retention. Gallery long downloads lack resume; merge/delete/download races need review. No wake-word, live translation, technical search/diagnostics, full document translation, livestream, 3D or thermal implementation yet.
 Do not infer feature completion from documentation or CI alone. Recheck current main and workflows before editing.
+
+## Session 2026-12-12 (branch dev/phase8-rust-parity)
+Done (not yet pushed — see blockers):
+- Rust: Cargo.lock committed (axum 0.8.9, tokio 1.54.2, serde_json 1.0.157, subtle 2.6.1, tower 0.5.3); rustfmt applied; CI now runs `cargo fmt --check` and `--locked` test/clippy/release. Rust code itself unchanged apart from formatting.
+- Channel bug fixed: `/sessions` regex `\\.id` matched a literal backslash, so the saved-conversation catalog was always empty. Moved to `channel/session_catalog.ts` with Bun regression tests; Backend CI now runs all Bun tests (`bun test`).
+- docs/api-contract.md: inventory of Python HTTP/WSS/channel/storage contract for Rust parity tests.
+Tests actually run locally: `python3 -m unittest discover` in channel/ — 19 passed. `cargo fmt --check` passed; `cargo generate-lockfile` succeeded.
+Update after owner installed toolchain (same day): cargo fmt --check, cargo test --locked (2 passed), cargo clippy --locked -D warnings (clean); bun test 1.3.5 (8 passed incl. new catalog tests); media Python unittest on Python 3.14 venv (35 passed). CI on GitHub not yet observed by this session. channel/bun.lock now committed.
+Blockers: local toolchain resolved. Push from this session blocked (owner SSH key is passphrase-protected); proposed repo-scoped deploy key. Owner pushed 75043c0 manually.
+Next batch: Phase 8 persistent bounded request accounting in channel (authoritative), Rust Claude gateway + usage endpoints with contract tests.

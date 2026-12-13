@@ -8,9 +8,9 @@ Status snapshot at handover; see DEVELOPMENT_STATUS.md for evidence. Implemented
 |4|Gallery/storage/playback/merge|Implemented, further hardware tests needed|
 |5|Claude Code MCP gateway|Partial, live runtime unverified|
 |6|Camera visual intelligence|Partial, live runtime unverified|
-|7|Persistent named conversations|Partial, safe switching unfinished|
+|7|Persistent named conversations|Partial, safe switching unfinished; catalog regex bug fixed 2026-12-12|
 |8|Subscription usage/spending protection|Partial|
-|8A|Rust backend migration|Initial crate and CI passed|
+|8A|Rust backend migration|Initial crate; lockfile/fmt/locked CI and contract inventory added 2026-12-12 (CI pending push)|
 |9|Multilingual Hey Claude, coexist Hey Meta|Planned|
 |10|Visual parts search and shopping|Planned|
 |11|Electrical/electronic diagnostics|Planned|
