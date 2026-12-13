@@ -18,7 +18,7 @@ permissions:
 jobs:
   core:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: rust-backend
@@ -38,9 +38,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install FFmpeg (media scenarios)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Install Python reference backend
         working-directory: .
         run: python -m pip install -r media/requirements.txt
       - name: Cross-backend contract
         working-directory: .
-        run: python contract/run_contract.py --python --rust rust-backend/target/release/visionclaude-core
+        run: python contract/run_contract.py --python --rust rust-backend/target/release/visionclaude-core --strict

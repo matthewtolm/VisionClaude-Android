@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-backend contract harness for the VisionClaude Claude gateway.
+"""Cross-backend contract harness for the VisionClaude media gateway.
 
 Runs one scripted scenario list against the Python reference backend
 (media/app.py under uvicorn) and/or the Rust core binary, both talking to the
@@ -7,7 +7,10 @@ same fake Claude channel on an ephemeral loopback port, and compares status
 codes, JSON bodies, Cache-Control headers and the requests each backend sent
 to the channel.
 
-Standard library only (Python 3.12+). Exit status is nonzero on any mismatch.
+Standard library plus `websockets` (from media/requirements.txt) for the
+WebSocket flows; media scenarios also need ffmpeg/ffprobe on PATH (Python
+3.12+). Exit status is nonzero on any mismatch. Media files are written under
+contract/.work (real disk: the recorder needs 1.5 GiB free).
 
     python3 contract/run_contract.py                 # both backends (default)
     python3 contract/run_contract.py --python        # Python only
@@ -24,6 +27,7 @@ import http.server
 import json
 import os
 import socket
+import shutil
 import struct
 import subprocess
 import sys
@@ -32,9 +36,13 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import media_contract  # noqa: E402
+
 REPO = Path(__file__).resolve().parent.parent
 MEDIA_DIR = REPO / "media"
 DEFAULT_RUST = REPO / "rust-backend" / "target" / "release" / "visionclaude-core"
+DEFAULT_WORK = REPO / "contract" / ".work"
 
 MEDIA_TOKEN = "contract-media-token-" + "m" * 24
 CHANNEL_TOKEN = "contract-channel-token-" + "c" * 24
@@ -221,7 +229,7 @@ class Backend:
         self.log_file.close()
 
 
-def backend_env(profile: dict, channel_port: int, media_directory: str) -> dict:
+def backend_env(profile: dict, channel_port: int, media_directory: str, slow_bin: Path | None = None) -> dict:
     env = {k: v for k, v in os.environ.items()
            if not k.lower().endswith("_proxy") and k not in ("MEDIA_TOKEN", "VISIONCLAUDE_CHANNEL_TOKEN",
                                                               "VISIONCLAUDE_CHANNEL_PORT")}
@@ -230,7 +238,21 @@ def backend_env(profile: dict, channel_port: int, media_directory: str) -> dict:
     env["VISIONCLAUDE_CHANNEL_TOKEN"] = profile.get("channel_token", CHANNEL_TOKEN)
     port = profile.get("channel_port", "fake")
     env["VISIONCLAUDE_CHANNEL_PORT"] = str(channel_port) if port == "fake" else str(port)
+    if profile.get("slow_ffmpeg") and slow_bin is not None:
+        env["PATH"] = str(slow_bin) + os.pathsep + env.get("PATH", "")
     return env
+
+
+def make_slow_bin(workdir: Path) -> Path:
+    """ffmpeg/ffprobe wrappers that start 2 s late, to hold locks open."""
+    directory = workdir / "slowbin"
+    directory.mkdir(exist_ok=True)
+    for tool in ("ffmpeg", "ffprobe"):
+        real = shutil.which(tool)
+        script = directory / tool
+        script.write_text(f"#!/bin/sh\nsleep 2\nexec {real} \"$@\"\n")
+        script.chmod(0o755)
+    return directory
 
 
 def start_backend(kind: str, rust_path: Path | None, python_exe: str, env: dict, logdir: Path) -> Backend:
@@ -270,7 +292,8 @@ def ok(json_body, status=200, **kw) -> dict:
 
 
 def scenario(name, method, path, expect, *, profile="main", channel=None, headers=None, body=b"",
-             auth=True, known=None, expect_body=None):
+             auth=True, known=None, expect_body=None, setup=None, normalize=None, compare_headers=(),
+             body_kind="json", after=None):
     request_headers = dict(AUTH if auth else {})
     request_headers.update(headers or {})
     if isinstance(body, (dict, list)):
@@ -280,7 +303,15 @@ def scenario(name, method, path, expect, *, profile="main", channel=None, header
         body = body.encode()
     return {"name": name, "method": method, "path": path, "expect": expect, "profile": profile,
             "channel": channel or {}, "headers": request_headers, "body": body, "known": known,
-            "expect_body": expect_body}
+            "expect_body": expect_body, "setup": setup, "normalize": normalize,
+            "compare_headers": compare_headers, "body_kind": body_kind, "after": after}
+
+
+def flow(name, fn, *, profile="media", known=None, check=None):
+    """Multi-step scenario: `fn(ctx)` returns a comparable observation;
+    `check(obs)` asserts the documented contract (returns True when met)."""
+    return {"name": name, "flow": fn, "profile": profile, "expect": None, "known": known,
+            "expect_body": None, "setup": None, "check": check}
 
 
 def build_scenarios() -> list[dict]:
@@ -530,6 +561,7 @@ def build_scenarios() -> list[dict]:
         S.append(scenario(f"{profile} messages", "POST", "/claude/messages", 503, profile=profile,
                           body={"text": "hi"}))
         S.append(scenario(f"{profile} status", "GET", "/claude/status", 200, profile=profile))
+    S.extend(media_contract.build(scenario, flow, make_jpeg, AUTH))
     return S
 
 
@@ -540,6 +572,8 @@ PROFILES = {
     "bad-port": {"channel_port": "80"},
     "superscript-port": {"channel_port": "\u00b2"},
     "arabic-indic-port": {"channel_port": "\u0661\u0660\u0662\u0664\u0660"},
+    "media": {},
+    "slow-ffmpeg": {"slow_ffmpeg": True},
 }
 
 
@@ -564,21 +598,57 @@ def normalize_channel_request(entry: dict) -> dict:
             "body": parsed}
 
 
+class Context:
+    """What a flow may use: the backend, its media directory, a scratch dir."""
+
+    def __init__(self, backend: Backend, media: Path, workdir: Path) -> None:
+        self.backend = backend
+        self.port = backend.port
+        self.media = media
+        self.workdir = workdir
+        self.auth = dict(AUTH)
+
+    def request(self, method, path, headers=None, body=b"", auth=True):
+        merged = dict(AUTH if auth else {})
+        merged.update(headers or {})
+        return self.backend.request(method, path, merged, body)
+
+
+def clear(directory: Path) -> None:
+    for child in directory.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
 def observe(backend: Backend, channel: FakeChannel, item: dict) -> dict:
     channel.reset(item["channel"])
     status, headers, data = backend.request(item["method"], item["path"], item["headers"], item["body"])
-    try:
-        body = json.loads(data) if data else None
-    except ValueError:
-        body = {"non_json": data[:200].decode("latin-1")}
+    kind = item.get("body_kind", "json")
+    if kind == "bytes":
+        body = {"length": len(data), "head": data[:64].hex()}
+    elif kind == "jpeg":
+        body = {"jpeg_size": list(jpeg_size(data) or ())} if status == 200 else data[:200].decode("latin-1")
+    else:
+        try:
+            body = json.loads(data) if data else None
+        except ValueError:
+            body = {"non_json": data[:200].decode("latin-1")}
     content_type = headers.get("content-type", "").split(";")[0].strip()
-    return {
+    result = {
         "status": status,
         "body": body,
         "cache_control": headers.get("cache-control"),
         "content_type": content_type,
         "channel_requests": [normalize_channel_request(e) for e in channel.requests()],
     }
+    for name in item.get("compare_headers", ()):
+        value = headers.get(name)
+        if name == "location" and value:
+            value = value.replace(f"127.0.0.1:{backend.port}", "HOST")
+        result["header " + name] = value
+    return result
 
 
 def run_backend(kind: str, args, scenarios: list[dict], channel: FakeChannel, workdir: Path) -> dict:
@@ -591,15 +661,52 @@ def run_backend(kind: str, args, scenarios: list[dict], channel: FakeChannel, wo
         settings = dict(settings)
         if settings.get("channel_port") == "closed":
             settings["channel_port"] = closed_port
-        media = tempfile.mkdtemp(prefix=f"{kind}-{profile}-", dir=workdir)
-        env = backend_env(settings, channel.port, media)
+        media = Path(tempfile.mkdtemp(prefix=f"{kind}-{profile}-", dir=workdir))
+        env = backend_env(settings, channel.port, str(media), workdir / "slowbin")
         backend = start_backend(kind, args.rust, args.python_exe, env, workdir)
+        ctx = Context(backend, media, workdir)
         try:
             for item in items:
-                results[item["name"]] = observe(backend, channel, item)
+                if profile in ("media", "slow-ffmpeg"):
+                    clear(media)
+                    if item.get("setup"):
+                        item["setup"](media)
+                if item.get("flow"):
+                    try:
+                        obs = item["flow"](ctx)
+                    except Exception as exc:  # report, keep running
+                        obs = {"flow_error": f"{type(exc).__name__}: {exc}"}
+                else:
+                    obs = observe(backend, channel, item)
+                    if item.get("after"):
+                        obs["after"] = item["after"](media)
+                if item.get("normalize"):
+                    obs = item["normalize"](obs)
+                results[item["name"]] = obs
         finally:
             backend.stop()
     return results
+
+
+def run_compat(args, channel: FakeChannel, workdir: Path):
+    """Both backends on one media directory: each reads the other's recordings."""
+    import contextlib
+    media = Path(tempfile.mkdtemp(prefix="compat-", dir=workdir))
+
+    @contextlib.contextmanager
+    def both():
+        env = backend_env({}, channel.port, str(media))
+        python = start_backend("python", None, args.python_exe, env, workdir)
+        try:
+            rust = start_backend("rust", args.rust, args.python_exe, env, workdir)
+            try:
+                yield Context(python, media, workdir), Context(rust, media, workdir)
+            finally:
+                rust.stop()
+        finally:
+            python.stop()
+
+    return media_contract.storage_compatibility(both)
 
 
 def show(value) -> list[str]:
@@ -616,6 +723,9 @@ def main() -> int:
                         help="interpreter with media/requirements.txt installed (default: this one)")
     parser.add_argument("--strict", action="store_true", help="treat known divergences as failures")
     parser.add_argument("--filter", default="", help="only run scenarios whose name contains this text")
+    parser.add_argument("--dump", type=Path, help="write every observation as JSON to this file")
+    parser.add_argument("--work-dir", type=Path, default=DEFAULT_WORK,
+                        help="parent of the temporary media directories (needs 1.5 GiB free; default contract/.work)")
     args = parser.parse_args()
     if not args.python and args.rust is None:
         args.python = True
@@ -636,11 +746,18 @@ def main() -> int:
     channel = FakeChannel()
     failures = 0
     known_hits = 0
-    with tempfile.TemporaryDirectory(prefix="visionclaude-contract-") as tmp:
+    compat = []
+    args.work_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="visionclaude-contract-", dir=args.work_dir) as tmp:
         results = {}
         try:
+            if any(s["profile"] in ("media", "slow-ffmpeg") for s in scenarios):
+                media_contract.FIXTURES = media_contract.Fixtures(Path(tmp) / "fixtures")
+                make_slow_bin(Path(tmp))
             for kind in kinds:
                 results[kind] = run_backend(kind, args, scenarios, channel, Path(tmp))
+            if len(kinds) == 2 and (not args.filter or args.filter in "storage compat"):
+                compat = run_compat(args, channel, Path(tmp))
         except RuntimeError as exc:
             print(f"FAIL backend startup: {exc}", file=sys.stderr)
             return 1
@@ -652,6 +769,12 @@ def main() -> int:
         known = item["known"] or KNOWN_DIVERGENCES.get(name)
         problems = []
         for kind in kinds:
+            if item["expect"] is None:
+                if "flow_error" in results[kind][name]:
+                    problems.append((kind, f"{kind} flow error: {results[kind][name]['flow_error']}"))
+                elif item.get("check") and not item["check"](results[kind][name]):
+                    problems.append((kind, f"{kind} observation does not meet the documented contract"))
+                continue
             got = results[kind][name]["status"]
             if got != item["expect"]:
                 problems.append((kind, f"{kind} status {got}, contract expects {item['expect']}"))
@@ -680,7 +803,18 @@ def main() -> int:
         for line in diff:
             print("    " + line)
 
-    total = len(scenarios)
+    if args.dump:
+        args.dump.write_text(json.dumps({"results": results, "compat": compat}, indent=1, default=str))
+    for name, problems, obs in compat:
+        if problems:
+            failures += 1
+            print(f"FAIL {name}")
+            for line in problems:
+                print("    " + line)
+            for line in show(obs):
+                print("    " + line)
+
+    total = len(scenarios) + len(compat)
     print(f"\n{total} scenarios x {len(kinds)} backend(s) ({', '.join(kinds)}): "
           f"{total - failures - known_hits} passed, {failures} failed, {known_hits} known divergences")
     return 1 if failures else 0
