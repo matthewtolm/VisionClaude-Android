@@ -1,6 +1,6 @@
 # Document library (shared foundation for Phases 11, 13 and 15)
 
-Status: foundation implemented on branch `dev/batch3-documents`: Python gateway routes and extraction worker, MCP channel tools, Android client and dialog. Covered by Python unit tests, Bun unit tests and an MCP stdio integration test against a fake gateway. **Not verified** with live Claude Code, a real Android device, the Docker image or real-world service manuals. Rust backend parity is not implemented.
+Status: foundation implemented on branch `dev/batch3-documents`: Python gateway routes and extraction worker, MCP channel tools, Android client and dialog. Covered by Python unit tests, Bun unit tests and an MCP stdio integration test against a fake gateway. **Not verified** with live Claude Code, a real Android device, the Docker image or real-world service manuals. Rust gateway routes added 2026-12-13 (see "Rust backend" below).
 
 ## Purpose
 User-uploaded PDF manuals (service manuals, wiring diagrams, datasheets, torque tables) that Claude can search and cite by page. Electrical diagnostics (Phase 11), mechanical service (Phase 13) and full-document translation (Phase 15) build on it.
@@ -94,8 +94,19 @@ The default pypdfium2 wheel is built without V8/XFA, so PDF JavaScript is not ex
   4. Output goes to a separate `translations/<job-id>/` area (per-page JSON, then an optional localised or bilingual PDF), keeping page mapping, identifiers, numbers, units and warnings, and labelled as machine translation. **The original PDF is never modified.**
   5. Rights: only documents the user is permitted to translate. Otherwise excerpts or summaries.
 
+## Rust backend (Phase 8A, 2026-12-13)
+`rust-backend/src/documents.rs` serves every route above with the same status codes, bodies, limits, headers and storage layout; `contract/run_contract.py` compares both backends (HTTP scenarios on fixed fixtures, real upload/extract/search/render/delete flows, the 429 upload lock, a `127.0.0.2` peer, and storage compatibility in both directions) and passes `--strict`.
+- PDFs are still parsed only by the unchanged Python worker. Rust starts it exactly as Python does (`<python> -I documents_worker.py extract|render ...`, environment cleared except `PATH` and the `VC_WORKER_*` limits, `cwd=/`, same timeouts, one extraction at a time, at most 2 renders, 3 attempts). Configure `VISIONCLAUDE_DOCUMENTS_WORKER` (path to `media/documents_worker.py`) and `VISIONCLAUDE_DOCUMENTS_PYTHON` (interpreter with pypdf, pypdfium2 and Pillow from `media/requirements.txt`; default `python3`). Without `VISIONCLAUDE_DOCUMENTS_WORKER`, uploads are stored and stay `queued` (extraction resumes once it is configured) and page images answer 422.
+- Search and page text read `text.sqlite` read-only through rusqlite with a bundled SQLite (3.55, FTS5 enabled), so the host library does not matter.
+- The internal routes require the peer to be exactly `127.0.0.1` or `::1` (the server records peer addresses) and refuse the four proxy headers, as in Python.
+- `meta.json` and the initial `status.json` are written with Python's `json.dumps` layout; status files rewritten by the Rust extractor keep the same content with keys in sorted order.
+- Run only one gateway process (Python or Rust) per media directory: the extractors are not coordinated.
+- Known residual differences: a corrupt index that SQLite cannot even open is skipped by Rust's search (Python answers 500); `meta.json` holding `NaN`/`Infinity` makes Python answer 500 and Rust skip the document.
+
+Python fixes found by the port (2026-12-13, `media/test_documents.py` `RegressionTests`): a non-string `created_at` in `meta.json` raised `TypeError` in the listing sort (500 on `GET /documents` and `/internal/documents`); a relative `MEDIA_DIRECTORY` (the default `media-data`) was passed to the worker, which runs with `cwd=/`, so every extraction failed.
+
 ## Not implemented or not verified
-- Rust gateway parity for all document routes.
+- The Rust document routes with a real Android device and in a container; Rust is not the default backend.
 - OCR: there is no OCR engine; scanned pages depend on Claude reading `doc_page_image`. A scan-only document is therefore not keyword-searchable.
 - Search quality for languages without spaces (CJK, Thai): the `unicode61` tokenizer does not segment them. Stemming and synonyms are also absent.
 - Revision is user-entered metadata. PDF metadata or revision detection from the content is not implemented.
